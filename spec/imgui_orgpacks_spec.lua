@@ -3,14 +3,14 @@ local Harness = require("spec.support.imgui_extension_harness")
 
 local root = os.getenv("LUNAR_ORGPACKS_DIR") or "../lunar-orgpacks"
 local CASES = {
-	{ "orgb/extensions/buildqueue" },
-	{ "orgb/extensions/devicetool" },
-	{ "orgb/extensions/logparser" },
-	{ "orgb/extensions/scanchainparser" },
-	{ "orgb/extensions/orgb-theme" },
-	{ "orga/extensions/scantool" },
-	{ "orga/extensions/orga-theme" },
-	{ "orga/extensions/timeclock" },
+	{ "orgb/extensions/buildqueue", 1 },
+	{ "orgb/extensions/devicetool", 1 },
+	{ "orgb/extensions/logparser", 1 },
+	{ "orgb/extensions/scanchainparser", 1 },
+	{ "orgb/extensions/orgb-theme", 1 },
+	{ "orga/extensions/scantool", 1 },
+	{ "orga/extensions/orga-theme", 1 },
+	{ "orga/extensions/timeclock", 1 },
 }
 
 describe("organization packs on the ImGui host", function()
@@ -22,10 +22,10 @@ describe("organization packs on the ImGui host", function()
 				pending("set LUNAR_ORGPACKS_DIR to run org-pack UI smoke tests")
 				return
 			end
-			local count, clicked, warnings = Harness.run(dir .. "/init.lua", dir,
-				rel:match("timeclock") and { skip_clicks = true } or nil)
-			assert.is_true(count >= 0)
+			local count, clicked, warnings, routes = Harness.run(dir .. "/init.lua", dir)
+			assert.are.equal(case[2], count)
 			assert.is_true(clicked >= 0)
+			assert.is_true(routes >= 0)
 			assert.are.same({}, warnings)
 		end)
 	end
