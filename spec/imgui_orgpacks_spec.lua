@@ -9,7 +9,7 @@ local CASES = {
 	{ "orgb/extensions/logparser", 1, 1, 0, 7, 1 },
 	{ "orgb/extensions/scanchainparser", 1, 1, 2, 13, 1 },
 	{ "orgb/extensions/orgb-theme", 1, 1, 0, 6, 1 },
-	{ "orga/extensions/scantool", 1, 3, 11, 21, 1 },
+	{ "orga/extensions/scantool", 1, 2, 10, 16, 1 }, -- council redesign: two pages
 	{ "orga/extensions/orga-theme", 1, 1, 0, 6, 1 },
 	{ "orga/extensions/timeclock", 1, 1, 14, 16, 1 },
 }
