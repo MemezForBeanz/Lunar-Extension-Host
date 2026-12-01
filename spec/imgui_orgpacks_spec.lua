@@ -11,7 +11,7 @@ local CASES = {
 	{ "orgb/extensions/orgb-theme", 1, 1, 0, 6, 1 },
 	{ "orga/extensions/scantool", 1, 2, 10, 16, 1 }, -- council redesign: two pages
 	{ "orga/extensions/orga-theme", 1, 1, 0, 6, 1 },
-	{ "orga/extensions/timeclock", 1, 1, 14, 16, 1 },
+	{ "orga/extensions/timeclock", 1, 1, 12, 16, 1 }, -- sign-in, forget and website moved into a menu
 }
 
 describe("organization packs on the ImGui host", function()

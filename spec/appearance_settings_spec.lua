@@ -29,8 +29,10 @@ local function setup(opts)
 		save = function() saved = saved + 1 end,
 		isLocked = function(_, k) return (opts.locked or {})[k] == true end,
 	}
+	local iup = fake_iup()
+	if opts.imgui then iup._IMGUI = true end
 	AppearanceSettings.register({
-		iup = fake_iup(),
+		iup = iup,
 		settings = settings,
 		host = { addSettings = function(_, name, s) section = { name = name, entries = s.entries } end },
 		theme_manager = opts.theme_manager or {
@@ -98,6 +100,76 @@ describe("AppearanceSettings", function()
   choose(children[1].widget,5);assert.equal(2,s.store.motion_scale)
   local _,values=AppearanceSettings.transition_choices()
   choose(children[2].widget,2);assert.equal(values[2],s.store.motion_tab_transition)
+ end)
+ describe("hardware acceleration",function()
+  local real, calls
+  before_each(function()
+   real=package.loaded.lunarimgui; calls={}
+   package.loaded.lunarimgui={renderer_preference=function(v,apply) calls[#calls+1]={v,apply} return v end}
+  end)
+  after_each(function() package.loaded.lunarimgui=real end)
+  local function toggle(s)
+   for _,c in ipairs(s.section.entries[5].children) do if c.label=="Hardware acceleration" then return c.widget end end
+  end
+  it("maps on (and unset) to hardware-first and off to WARP",function()
+   assert.equal("auto",AppearanceSettings.renderer_for(nil))
+   assert.equal("auto",AppearanceSettings.renderer_for(true))
+   assert.equal("warp",AppearanceSettings.renderer_for(false))
+  end)
+  it("is on by default and tells the host before the window opens, without a reset",function()
+   local s=setup({imgui=true})
+   local t=toggle(s)
+   assert.equal("ON",t.VALUE)
+   assert.same({{"auto",false}},calls)
+  end)
+  it("starts on WARP when turned off",function()
+   setup({imgui=true,values={hardware_acceleration=false}})
+   assert.same({{"warp",false}},calls)
+  end)
+  it("saves a change and applies it through the device reset",function()
+   local s=setup({imgui=true}); local t=toggle(s)
+   t.VALUE="OFF"; t:valuechanged_cb()
+   assert.is_false(s.store.hardware_acceleration); assert.equal(1,s.saved())
+   assert.same({"warp",true},calls[2])
+   t.VALUE="ON"; t:valuechanged_cb()
+   assert.same({"auto",true},calls[3])
+  end)
+  it("is greyed out when the org locks it, and absent outside the ImGui host",function()
+   local s=setup({imgui=true,locked={hardware_acceleration=true}})
+   assert.equal("NO",toggle(s).ACTIVE)
+   calls={}
+   assert.is_nil(toggle(setup()))
+   assert.same({},calls)
+  end)
+  it("is greyed out and says why when LUNAR_RENDERER forces the renderer",function()
+   local getenv=AppearanceSettings.getenv
+   AppearanceSettings.getenv=function(k) if k=="LUNAR_RENDERER" then return "warp" end return getenv(k) end
+   local ok,err=pcall(function()
+    local s=setup({imgui=true}); local t=toggle(s)
+    assert.equal("NO",t.ACTIVE)
+    assert.truthy(t.TIP:find("LUNAR_RENDERER=warp",1,true))
+    -- the host counts any non-empty value, blanks included
+    AppearanceSettings.getenv=function(k) if k=="LUNAR_RENDERER" then return "  " end return getenv(k) end
+    assert.equal("  ",AppearanceSettings.renderer_override())
+    AppearanceSettings.getenv=function(k) if k=="LUNAR_RENDERER" then return "" end return getenv(k) end
+    assert.is_nil(AppearanceSettings.renderer_override())
+   end)
+   AppearanceSettings.getenv=getenv
+   assert(ok,err)
+  end)
+  it("is absent on an ImGui host that cannot choose its renderer (SDL)",function()
+   package.loaded.lunarimgui={}
+   local s=setup({imgui=true,values={hardware_acceleration=false}})
+   assert.is_nil(toggle(s))
+   assert.same({},calls)
+  end)
+  it("puts the toggle back when the host refuses the change",function()
+   package.loaded.lunarimgui={renderer_preference=function(v,apply) calls[#calls+1]={v,apply}; if apply then error("refused") end return v end}
+   local s=setup({imgui=true}); local t=toggle(s)
+   t.VALUE="OFF"; t:valuechanged_cb()
+   assert.equal("ON",t.VALUE)
+   assert.is_true(s.store.hardware_acceleration)
+  end)
  end)
  it("persists glass changes",function()
   local s=setup();local t=s.w["Glass effects"];t.VALUE="OFF";t:valuechanged_cb()
