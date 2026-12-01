@@ -15,7 +15,7 @@ Declare `"mcp"` in the manifest's `capabilities`, and include `"headless"` in
  "host_api":5,"modes":["headless"],"capabilities":["mcp"]}
 ```
 
-The context passed to `register` binds MCP registrations to the extension:
+Register tools from `register`, naming the extension as their owner (as with `ctx:addRoute`):
 
 ```lua
 local M = {}
@@ -32,14 +32,15 @@ function M:register(ctx)
         handler = function(args, call)
             return { project = args.project, caller = call.caller }
         end,
-    }))
+    }, self))
 end
 return M
 ```
 
-`ctx:addTool(spec)` returns a handle or `nil, error`. `ctx:removeTool(handle)`
-removes it; unloading automatically removes all owned tools. Extension subclasses
-can also use `self:addTool(spec)` and `self:removeTool(handle)`.
+`ctx:addTool(spec, owner)` returns a handle or `nil, error`; `owner` is the
+extension (`self` in `register`). `ctx:removeTool(handle, owner)` removes it;
+unloading automatically removes all owned tools. Extension subclasses can also use
+`self:addTool(spec)` and `self:removeTool(handle)`.
 Tool names use `[A-Za-z0-9_-]`, are 1–48 characters, and are exposed as
 `<manifest id>_<name>` (at most 64 characters); duplicates are rejected.
 `description` and `handler` are required. `input_schema` defaults to

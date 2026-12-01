@@ -89,10 +89,11 @@ local HostAPI = class("HostAPI")
 
 --- Register an owned MCP tool. Requires the manifest capability "mcp".
 -- @tparam table spec name, description, input_schema, access and handler
--- @tparam table owner registered extension
+-- @tparam table owner registered extension (required, as for `addRoute`)
 -- @treturn table|nil opaque handle, or nil and an error
 function HostAPI:addTool(spec, owner)
     if self._stopping then return nil, "host is stopping" end
+    if owner == nil then return nil, "addTool needs its owner (the extension)" end
     return self._mcp:add(spec, owner, self._manifest_by_owner[owner])
 end
 

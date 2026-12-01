@@ -190,7 +190,12 @@ function M:dispatch(text, caller, reply)
 		local call = { caller = caller, done = function(v) finish(v, false) end,
 			fail = function(message) finish(type(message) == "string" and message or "tool failed", true) end }
 		local success, value = pcall(tool.handler, args, call)
-		if not success then finish("tool handler failed", true)
+		if not success then
+			-- Neither the client nor the log gets the message (it may carry a secret);
+			-- the log gets where it was raised.
+			local where = tostring(value):match("^(.-:%d+):") or "unknown location"
+			pcall(function() require("core.lib.log").get("mcp"):warn(tool.name .. " raised an error at " .. where) end)
+			finish("tool handler failed", true)
 		elseif value ~= nil then finish(value, false) end
 	else
 		if not notification then err(req.id, -32601, "method not found") end
