@@ -141,6 +141,17 @@ describe("AppearanceSettings", function()
    assert.is_nil(toggle(setup()))
    assert.same({},calls)
   end)
+  it("is greyed out and says why when LUNAR_RENDERER forces the renderer",function()
+   local getenv=AppearanceSettings.getenv
+   AppearanceSettings.getenv=function(k) if k=="LUNAR_RENDERER" then return "warp" end return getenv(k) end
+   local ok,err=pcall(function()
+    local s=setup({imgui=true}); local t=toggle(s)
+    assert.equal("NO",t.ACTIVE)
+    assert.truthy(t.TIP:find("LUNAR_RENDERER=warp",1,true))
+   end)
+   AppearanceSettings.getenv=getenv
+   assert(ok,err)
+  end)
   it("is absent on an ImGui host that cannot choose its renderer (SDL)",function()
    package.loaded.lunarimgui={}
    local s=setup({imgui=true,values={hardware_acceleration=false}})

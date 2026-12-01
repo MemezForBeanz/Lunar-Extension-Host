@@ -47,6 +47,15 @@ function M.renderer_for(value) return value == false and "warp" or "auto" end
 --- Tell the ImGui host which renderer `value` asks for; with `apply`, a live device is
 -- re-made at the next frame (the device reset path) if that changes it. No-op elsewhere.
 -- @treturn boolean whether a host took it
+--- The renderer the environment forces (`LUNAR_RENDERER`), or nil. The host then ignores
+-- the preference, so the setting can't change anything. `getenv` is for specs.
+M.getenv = os.getenv
+function M.renderer_override()
+	local v = M.getenv("LUNAR_RENDERER")
+	if v and v:match("%S") then return v end
+	return nil
+end
+
 --- Can the host choose its renderer? The D3D11 host can; the SDL host has one renderer.
 function M.renderer_supported()
 	local ok, api = pcall(require, "lunarimgui")
@@ -222,8 +231,15 @@ function M.register(opts)
 			end
 			return iup.DEFAULT
 		end
+		local forced = M.renderer_override()
+		if forced then
+			iup.SetAttribute(hw, "ACTIVE", "NO")
+			iup.SetAttribute(hw, "TIP", "Set by LUNAR_RENDERER=" .. forced .. " in the environment")
+		end
 		advanced[#advanced + 1] = { label = "Hardware acceleration",
-			description = "Draw with the graphics card. Off uses the software renderer and simpler glass.",
+			description = forced and ("The environment sets the renderer (LUNAR_RENDERER=" .. forced .. "); "
+				.. "unset it to choose here.")
+				or "Draw with the graphics card. Off uses the software renderer and simpler glass.",
 			widget = manage(hw, "hardware_acceleration") }
 	end
 	entries[#entries + 1] = { label = "Advanced", children = advanced }
