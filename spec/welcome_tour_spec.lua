@@ -77,7 +77,7 @@ describe("WelcomeTour persistence", function()
 	it("marks the tour dismissed when the user picks Not Now", function()
 		local settings = fake_settings()
 		local result = WelcomeTour.show({
-			iup = fake_iup({ "Not Now" }),
+			iup = fake_iup({ "Not now" }),
 			settings = settings,
 		})
 		assert.equal("dismissed", result)
@@ -94,7 +94,7 @@ describe("WelcomeTour persistence", function()
 	it("does not clear the completed flag when reopened and closed again", function()
 		local settings = fake_settings()
 		settings.data.welcome_tour_completed = true
-		WelcomeTour.show({ iup = fake_iup({ "Not Now" }), settings = settings })
+		WelcomeTour.show({ iup = fake_iup({ "Not now" }), settings = settings })
 		assert.is_true(settings.data.welcome_tour_completed)
 		assert.is_false(settings.data.welcome_tour_dismissed)
 	end)

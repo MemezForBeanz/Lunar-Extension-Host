@@ -752,8 +752,11 @@ function M.new(ctx, opts)
 	iup.SetAttribute(origin_list.widget, "EXPAND", "HORIZONTAL")
 	iup.SetAttribute(origin_list.widget, "FLATSCROLLBAR", "NO")
 	local function size_rail()
-		iup.SetAttribute(shelf_list.widget, "RASTERSIZE", "x" .. (32 * math.max(#(model.collections or {}), 1) + 8))
-		iup.SetAttribute(origin_list.widget, "RASTERSIZE", "x" .. (32 * math.max(#(model.origins or {}), 1) + 8))
+		-- an empty list draws its title and hint on two lines: one 32 px row clipped the hint
+		-- into the next heading
+		local function rail_height(n) return n == 0 and 64 or (32 * n + 8) end
+		iup.SetAttribute(shelf_list.widget, "RASTERSIZE", "x" .. rail_height(#(model.collections or {})))
+		iup.SetAttribute(origin_list.widget, "RASTERSIZE", "x" .. rail_height(#(model.origins or {})))
 	end
 	size_rail()
 	local rail_group = function(text)
