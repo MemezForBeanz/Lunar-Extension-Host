@@ -970,7 +970,9 @@ bool create_device(D3D_DRIVER_TYPE driver) {
     // Deterministic integration fault injection, absent from packaged builds.
     char test_failure[16] = "";
     GetEnvironmentVariableA("LUNAR_TEST_DEVICE_FAILURE", test_failure, sizeof(test_failure));
-    if (!_stricmp(test_failure,"all") || (!_stricmp(test_failure,"hardware") && driver==D3D_DRIVER_TYPE_HARDWARE)) {
+    if (!_stricmp(test_failure,"all")
+        || (!_stricmp(test_failure,"hardware") && driver==D3D_DRIVER_TYPE_HARDWARE)
+        || (!_stricmp(test_failure,"warp") && driver==D3D_DRIVER_TYPE_WARP)) {
         g.renderer_error = "injected_device_creation_failure"; return false;
     }
 #endif
@@ -1743,7 +1745,8 @@ int l_renderer(lua_State *L) {
 }
 
 /* Hardware acceleration: "auto" (on) or "warp" (off). With `apply`, a live device is
-   re-made at the next frame when the choice changes what it would pick. */
+   re-made at the next frame when the choice changes what it would pick. The
+   second result stays true until that frame resolves the requested change. */
 int l_renderer_preference(lua_State *L) {
     if (lua_isstring(L, 1)) {
         std::string want = lower(lua_tostring(L, 1));
@@ -1759,7 +1762,8 @@ int l_renderer_preference(lua_State *L) {
         }
     }
     lua_pushstring(L, g.renderer_preference.c_str());
-    return 1;
+    lua_pushboolean(L, g.reselect);
+    return 2;
 }
 
 int l_renderer_reset(lua_State *L) {
