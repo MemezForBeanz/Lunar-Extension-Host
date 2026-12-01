@@ -82,6 +82,13 @@ function M.new(opts)
 		log = opts.log or function(message) require("core.lib.log").get("mcp"):info(message) end }, M)
 end
 
+--- May `caller` see and call write tools? `write` is `true` (everyone: specs and
+-- embedders) or a set of caller names (`--mcp-write NAME,...`: token names, or "stdio").
+function M:can_write(caller)
+	if self.write == true then return true end
+	return type(self.write) == "table" and caller ~= nil and self.write[caller] == true
+end
+
 function M:add(spec, owner, manifest)
 	if not manifest or not Manifest.hasCapability(manifest, "mcp") then return nil, "addTool requires mcp capability" end
 	if type(spec) ~= "table" or type(spec.name) ~= "string" or #spec.name == 0 or #spec.name > 48
@@ -148,7 +155,7 @@ function M:dispatch(text, caller, reply)
 	elseif req.method == "tools/list" then
 		local tools = arr()
 		for _, tool in pairs(self.tools) do
-			if tool.access == "read" or self.write then tools[#tools + 1] = { name = tool.name, description = tool.description, inputSchema = tool.schema } end
+			if tool.access == "read" or self:can_write(caller) then tools[#tools + 1] = { name = tool.name, description = tool.description, inputSchema = tool.schema } end
 		end
 		table.sort(tools, function(a, b) return a.name < b.name end)
 		result({ tools = tools })
@@ -160,7 +167,7 @@ function M:dispatch(text, caller, reply)
 		end
 		local tool = type(p.name) == "string" and self.tools[p.name]
 		local function bad(message) audit(false); invalid(message) end
-		if not tool or (tool.access == "write" and not self.write) then bad("unknown tool") return end
+		if not tool or (tool.access == "write" and not self:can_write(caller)) then bad("unknown tool") return end
 		local args = p.arguments == nil and {} or p.arguments
 		if not object(args) then bad("arguments must be an object") return end
 		for _, key in ipairs(tool.schema.required or {}) do

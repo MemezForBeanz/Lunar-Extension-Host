@@ -42,7 +42,8 @@ usage: lunar-cli --headless [options]
   --listen HOST:PORT enable HTTP (explicit host required; default off)
   --mcp              serve MCP at POST /mcp (requires --listen)
   --mcp-stdio        serve newline-delimited MCP on stdin/stdout
-  --mcp-write        expose write tools (default: read tools only)
+  --mcp-write NAMES  let these callers use write tools: token names, or "stdio"
+                     (comma-separated; default: read tools only, for everyone)
   --tokens-file PATH bearer tokens, one "name token" per line (required with --listen)
   --tls-cert PATH    PEM certificate (required with --tls-key; mandatory off loopback)
   --tls-key PATH     PEM private key (required with --tls-cert)
@@ -78,7 +79,11 @@ function M.parse_args(argv)
 		elseif a == "--mcp-stdio" then
 			opts.mcp_stdio = true
 		elseif a == "--mcp-write" then
-			opts.mcp_write = true
+			v, err = value(a)
+			if v then
+				opts.mcp_write = opts.mcp_write or {}
+				for name in v:gmatch("[^,%s]+") do opts.mcp_write[name] = true end
+			end
 		elseif a == "--extensions" then
 			v, err = value(a); opts.extensions[#opts.extensions + 1] = v
 		elseif a == "--until-idle" then

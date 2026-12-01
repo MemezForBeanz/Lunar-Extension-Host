@@ -52,6 +52,12 @@ describe("MCP protocol and registry", function()
 		mcp.write = true
 		assert.are.equal(2, #request(mcp, "tools/list").result.tools)
 		assert.is_true(request(mcp, "tools/call", { name = "fixture_write" }).result.structuredContent.ok)
+		-- named callers only: "alice" (the specs' caller) is not one of them, then is
+		mcp.write = { bob = true }
+		assert.are.equal(1, #request(mcp, "tools/list").result.tools)
+		assert.are.equal(-32602, request(mcp, "tools/call", { name = "fixture_write" }).error.code)
+		mcp.write = { bob = true, alice = true }
+		assert.are.equal(2, #request(mcp, "tools/list").result.tools)
 	end)
 	it("returns table and string content, caller identity, and safe audit metadata", function()
 		assert(tool(mcp, owner, manifest, function(args, call)
@@ -127,8 +133,11 @@ describe("MCP protocol and registry", function()
 	end)
 	it("parses the transport flags and refuses ambiguous or unmounted transports", function()
 		local headless = require("core.headless")
-		local opts = assert(headless.parse_args({ "--mcp-stdio", "--mcp-write" }))
-		assert.is_true(opts.mcp_stdio); assert.is_true(opts.mcp_write)
+		local opts = assert(headless.parse_args({ "--mcp-stdio", "--mcp-write", "stdio" }))
+		assert.is_true(opts.mcp_stdio); assert.are.same({ stdio = true }, opts.mcp_write)
+		assert.are.same({ hayden = true, ci = true }, assert(headless.parse_args({ "--mcp", "--listen", "127.0.0.1:8470",
+			"--mcp-write", "hayden,ci" })).mcp_write)
+		assert.is_nil(headless.parse_args({ "--mcp-stdio", "--mcp-write" }))
 		assert.is_true(assert(headless.parse_args({ "--mcp", "--listen", "127.0.0.1:8470" })).mcp)
 		assert.is_nil(headless.parse_args({ "--mcp" }))
 		assert.is_nil(headless.parse_args({ "--mcp-stdio", "--listen", "127.0.0.1:8470" }))

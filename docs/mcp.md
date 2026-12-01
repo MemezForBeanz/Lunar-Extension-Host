@@ -3,7 +3,7 @@
 Lunar's headless host serves extension tools to MCP clients over stdio or
 Streamable HTTP in JSON response mode (no SSE or persistent sessions). Tools are
 read-only by default: write tools are registered but hidden and uncallable unless
-the operator explicitly starts Lunar with `--mcp-write`.
+the operator names the callers allowed to use them with `--mcp-write NAME,...`.
 
 ## Write a tool
 
@@ -127,5 +127,8 @@ and ok/error outcome. Arguments and returned values are never logged by MCP.
 Capabilities are correctness checks, not a sandbox: install only trusted
 extensions. A read tool can still leak sensitive data if the extension returns
 it. Grant tokens only to trusted clients and audit extension output. Enabling
-`--mcp-write` enables every registered write tool for authenticated clients;
-there is no per-token tool authorization in this phase.
+`--mcp-write NAME,...` lists the callers that may see and call write tools: the
+names of bearer tokens in the tokens file (HTTP), or `stdio`. Every other caller
+sees read tools only. A named caller may use every registered write tool; there is
+no per-tool authorization in this phase, so name only callers you would trust with
+all of them.
