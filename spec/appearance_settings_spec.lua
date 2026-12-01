@@ -7,6 +7,8 @@ local function fake_iup()
 	local function widget(kind) return function(attrs) attrs.kind = kind; return attrs end end
 	iup.flattoggle, iup.list = widget("flattoggle"), widget("list")
 	iup.flatlist, iup.dropbutton = widget("flatlist"), widget("dropbutton")
+	function iup.timer(attrs) iup.last_timer = attrs; return attrs end
+	function iup.Destroy(w) w.destroyed = true end
 	function iup.SetAttribute(w, k, v) w[k] = v end
 	function iup.GetAttribute(w, k) return w[k] end
 	function iup.SetHandle(name, w) handles[name] = w end
@@ -46,7 +48,7 @@ local function setup(opts)
 	})
 	local by_label = {}
 	for _, e in ipairs(section.entries) do by_label[e.label] = e.widget end
-	return { section = section, w = by_label, store = store, configured = configured,
+	return { section = section, w = by_label, store = store, configured = configured, iup = iup,
 		saved = function() return saved end }
 end
 
@@ -168,7 +170,45 @@ describe("AppearanceSettings", function()
    local s=setup({imgui=true}); local t=toggle(s)
    t.VALUE="OFF"; t:valuechanged_cb()
    assert.equal("ON",t.VALUE)
+   assert.is_nil(s.store.hardware_acceleration)
+   assert.equal(0,s.saved())
+  end)
+  it("saves a queued preference only after the host confirms it",function()
+   local preference, pending
+   package.loaded.lunarimgui={renderer_preference=function(value,apply)
+    if value then preference, pending = value, apply end
+    return preference, pending
+   end}
+   local s=setup({imgui=true}); local t=toggle(s)
+   t.VALUE="OFF"; t:valuechanged_cb()
+   local timer=s.iup.last_timer
+   assert.equal("NO",t.ACTIVE)
+   assert.equal(0,s.saved())
+   timer:action_cb()
+   assert.is_nil(timer.destroyed)
+   pending=false
+   timer:action_cb()
+   assert.is_true(timer.destroyed)
+   assert.equal("YES",t.ACTIVE)
+   assert.is_false(s.store.hardware_acceleration)
+   assert.equal(1,s.saved())
+  end)
+  it("restores the toggle after a failed queued reset without saving WARP",function()
+   local preference, pending
+   package.loaded.lunarimgui={renderer_preference=function(value,apply)
+    if value then preference, pending = value, apply end
+    return preference, pending
+   end}
+   local s=setup({imgui=true,values={hardware_acceleration=true}}); local t=toggle(s)
+   t.VALUE="OFF"; t:valuechanged_cb()
+   preference, pending = "auto", false
+   local timer=s.iup.last_timer
+   timer:action_cb()
+   assert.is_true(timer.destroyed)
+   assert.equal("YES",t.ACTIVE)
+   assert.equal("ON",t.VALUE)
    assert.is_true(s.store.hardware_acceleration)
+   assert.equal(0,s.saved())
   end)
  end)
  it("persists glass changes",function()
