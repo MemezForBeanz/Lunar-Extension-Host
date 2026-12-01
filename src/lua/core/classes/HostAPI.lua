@@ -87,6 +87,25 @@ local Languages = require("core.classes.host.Languages")
 
 local HostAPI = class("HostAPI")
 
+--- Register an owned MCP tool. Requires the manifest capability "mcp".
+-- @tparam table spec name, description, input_schema, access and handler
+-- @tparam table owner registered extension
+-- @treturn table|nil opaque handle, or nil and an error
+function HostAPI:addTool(spec, owner)
+    if self._stopping then return nil, "host is stopping" end
+    return self._mcp:add(spec, owner, self._manifest_by_owner[owner])
+end
+
+--- Remove an MCP tool owned by this extension.
+-- @tparam table handle tool handle
+-- @tparam table owner registered extension
+-- @treturn boolean removed
+function HostAPI:removeTool(handle, owner) return self._mcp:remove(handle, owner) end
+
+--- Return the active MCP transport.
+-- @treturn string|nil "stdio", "http", or nil
+function HostAPI:mcpTransport() return self._mcp.transport end
+
 -- Sentinel owner for registrations made without an explicit owner.
 local DEFAULT_OWNER = require("core.classes.host.Owners")
 local Activity = require("core.classes.Activity")
@@ -101,6 +120,7 @@ function HostAPI:initialize(opts)
     -- this core.lib.EventLoop instead.
     self.loop       = opts.loop
     self._http_server = opts.http_server
+    self._mcp = opts.mcp or require("core.lib.Mcp").new({ loop = opts.loop })
     self._state_dir = opts.state_dir
     -- A replacement for the OS keyring (core.lib.FileSecrets on a server).
     self._secret_store = opts.secret_store
@@ -1356,6 +1376,7 @@ end
 -- @treturn boolean `true` once cleanup has run
 -- @treturn number how many steps failed (each was logged)
 function HostAPI:removeOwned(owner)
+    self._mcp:removeOwned(owner)
     if self._commands then self._commands:removeOwned(owner) end
     if self._tasks then self._tasks:removeOwned(owner) end
     self._activity:removeOwned(owner)

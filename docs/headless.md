@@ -379,3 +379,11 @@ nothing installed system-wide:
 
 Child processes the host starts (Python tools, shell scripts) run on the system
 libraries as usual; nothing is exported to them.
+
+## MCP server
+
+Use `--mcp-stdio` for newline-delimited JSON-RPC on stdin/stdout, or `--mcp`
+with `--listen` to mount POST `/mcp` behind the listener's bearer authentication
+and TLS policy. These transports are mutually exclusive. Write tools remain
+hidden unless `--mcp-write` is supplied. See [Model Context Protocol](mcp.md)
+for the extension API, client configuration, async calls, and security details.

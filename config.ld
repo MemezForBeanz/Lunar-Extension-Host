@@ -73,6 +73,7 @@ topics = {
 	"docs/getting-started.md",
 	"docs/extension-lifecycle.md",
 	"docs/manifest.md",
+	"docs/mcp.md",
 	"docs/tab-groups.md",
 	"docs/ui-recipes.md",
 	"docs/routing.md",

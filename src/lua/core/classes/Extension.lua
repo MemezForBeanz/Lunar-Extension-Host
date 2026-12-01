@@ -38,6 +38,27 @@ local class = require("middleclass")
 
 local Extension = class("Extension")
 
+--- Register an MCP tool owned by this extension.
+-- @tparam table spec MCP tool specification (see docs/mcp.md)
+-- @treturn table|nil handle, or nil and an error
+function Extension:addTool(spec)
+    if not self._ctx then return nil, "not registered" end
+    return self._ctx:addTool(spec, self)
+end
+
+--- Remove an owned MCP tool.
+-- @tparam table handle tool handle
+-- @treturn boolean removed
+function Extension:removeTool(handle)
+    return self._ctx and self._ctx:removeTool(handle, self) or false
+end
+
+--- Return the active MCP transport.
+-- @treturn string|nil "stdio", "http", or nil
+function Extension:mcpTransport()
+    return self._ctx and self._ctx:mcpTransport() or nil
+end
+
 --- Create a new Extension with the given name and version.
 -- Both fields are used for display (Help menu version info, status bar prefix).
 -- @tparam[opt="Unnamed Extension"] string name Human-readable extension name.

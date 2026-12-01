@@ -237,7 +237,23 @@ function ExtensionManager:loadAll(ctx)
                     if not registered then
                         report_plugin_error(iup, ctx, entry, "manifest registration", register_err)
                     else
-                        local rok, rerr = pcall(modules.track_global, modules, ext.register, ext, ctx)
+                        -- MCP registrations have an implicit owner on the extension's
+                        -- context, including callbacks retaining that context.
+                        local scoped = setmetatable({
+                            addTool = function(_, spec) return ctx:addTool(spec, ext) end,
+                            removeTool = function(_, handle) return ctx:removeTool(handle, ext) end,
+                        }, {
+                            __index = function(_, key)
+                                local member = ctx[key]
+                                if type(member) == "function" then
+                                    return function(_, ...) return member(ctx, ...) end
+                                end
+                                return member
+                            end,
+                            __newindex = function(_, key, value) ctx[key] = value end,
+                        })
+                        local extension_ctx = Manifest.hasCapability(manifest, "mcp") and scoped or ctx
+                        local rok, rerr = pcall(modules.track_global, modules, ext.register, ext, extension_ctx)
                         if rok then
                             ext.source = entry.source
                             self.extensions[#self.extensions + 1] = ext

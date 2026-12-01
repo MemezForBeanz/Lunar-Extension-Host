@@ -21,6 +21,8 @@ read_globals = {
 	"subprocess",
 	"LUNAR_EXE_DIR",
 	"LUNAR_STOP_REQUESTED",  -- lunar-cli --headless: true once SIGTERM/SIGINT arrived
+	"LUNAR_STDIN_POLL", -- nonblocking headless stdin reader
+	"LUNAR_APP_VERSION", -- configured from the desktop app's APP_VERSION
 	"LUNAR_EXE_PATH",
 	"LUNAR_PID",
 	"LUNAR_DEV_BUILD",  -- true in a local (CMake LUNAR_DEV_BUILD=ON) build
