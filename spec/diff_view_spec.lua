@@ -56,6 +56,15 @@ describe("diff CodeView integration", function()
 		diff:setMode("split")
 		assert.equal("YES", iup.GetAttribute(diff.columns.left, "VISIBLE"))
 	end)
+
+	it("preserves the caret and a resized split when semantic tokens arrive", function()
+		diff:focus("left", 2)
+		local row = diff.model.maps.left[2] - 1
+		iup.SetAttribute(diff.body, "VALUE", "650")
+		diff.binders.left._on_tokens({ { line = 1, column = 0, length = 6, role = "keyword" } })
+		assert.equal(row, diff.views.left:caret())
+		assert.equal("650", iup.GetAttribute(diff.body, "VALUE"))
+	end)
 end)
 
 describe("comparison language document lifecycle", function()

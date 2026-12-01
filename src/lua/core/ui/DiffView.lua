@@ -51,17 +51,21 @@ end
 function DiffView.new(opts)
 	local self = setmetatable({ spec = opts.spec, iup = opts.iup, views = {}, binders = {}, proxies = {}, opts = opts }, DiffView)
 	local iup, spec = self.iup, self.spec
+	self.projections = {}
+	self.sources = { left = spec.left, right = spec.right }
 	self.model = Model.new(spec.left.text, spec.right.text, spec.mode)
 	local function button(title, action)
 		return Kit.button(iup, { title = title, action = action, role = "actionbutton" })
 	end
 	self.count = iup.flatlabel({ TITLE = #self.model.changes .. " changes", THEMEROLE = "settingslabel_muted" })
-	local toolbar = L.row(iup, {
+	local controls = {
 		button("Previous change", function() self:jump(-1) end), button("Next change", function() self:jump(1) end),
 		button("Split / inline", function() self:setMode(self.model.mode == "split" and "inline" or "split") end),
-		button("Open left", function() if spec.left.path then opts.open(spec.left.path) end end),
-		button("Open right", function() if spec.right.path then opts.open(spec.right.path) end end), self.count,
-	})
+	}
+	if spec.left.path then controls[#controls + 1] = button("Open left", function() opts.open(spec.left.path) end) end
+	if spec.right.path then controls[#controls + 1] = button("Open right", function() opts.open(spec.right.path) end) end
+	controls[#controls + 1] = self.count
+	local toolbar = L.row(iup, controls)
 	self.columns = {}
 	for _, side in ipairs(SIDES) do
 		local source = spec[side]
@@ -88,7 +92,10 @@ function DiffView.new(opts)
 			iup = iup, view = proxy, path = source.path or source.name,
 			uri = not source.path and virtual_uri or nil, snapshot_uri = virtual_uri,
 			registry = opts.registry, diagnostics = opts.diagnostics, popup = opts.popup, navigate = opts.navigate,
-			on_tokens = function(tokens) source.semantic = tokens; self:render() end,
+			on_tokens = function(tokens)
+				source.semantic = tokens
+				for _, pane in ipairs(SIDES) do self.views[pane]:setSourceRows(self.sources, self.projections[pane]) end
+			end,
 			on_status = function(_, message)
 				iup.SetAttribute(self[side .. "_status"], "TITLE", message or "")
 				if not source.path then iup.SetAttribute(self[side .. "_status"], "TITLE", "Virtual document; server support varies. " .. (message or "")) end
@@ -136,7 +143,8 @@ function DiffView:render()
 		end
 		self.views[side]:setText(table.concat(text, "\n"))
 		self.views[side]:setLineDecorations(decorations)
-		self.views[side]:setSourceRows({ left = self.spec.left, right = self.spec.right }, projection)
+		self.projections[side] = projection
+		self.views[side]:setSourceRows(self.sources, projection)
 	end
 	Kit.show(self.iup, self.columns.left, self.model.mode == "split", self.body)
 	self.iup.SetAttribute(self.body, "VALUE", self.model.mode == "split" and "500" or "0")
@@ -165,9 +173,9 @@ function DiffView:_hooks()
 			if key == self.iup.K_F7 then self:jump(1); return true end
 			if key == self.iup.K_sF7 then self:jump(-1); return true end
 			local line = view:caret()
-			local hooks, _, row = target(line)
+			local hooks, source, row = target(line)
 			if key == self.iup.K_CR and row.kind == "collapse" then self.model:expand(row.hunk); self:render(); return true end
-			return hooks.Key and hooks.Key(key)
+			return source and hooks.Key and hooks.Key(key)
 		end)
 		view:onCaret(function(line) self.row, self.active_side = line + 1, displayed end)
 		view:onScroll(function()
@@ -224,6 +232,6 @@ function DiffView:definition()
 	local line = self.views[displayed]:caret()
 	local row = self.model.rows[line + 1] or {}
 	local side = self.model.mode == "inline" and (row.right and "right" or "left") or displayed
-	self.binders[side]:definition()
+	if row[side] then self.binders[side]:definition() end
 end
 return DiffView
