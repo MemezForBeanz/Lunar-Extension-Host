@@ -180,6 +180,7 @@ add_executable(LunarCLI
     src/c/libs/compositor/compositor_lua.c
     src/c/libs/compositor/backend_none.c
 )
+target_compile_definitions(LunarCLI PRIVATE LUNAR_APP_VERSION="${LUNAR_VERSION}")
 
 if(NOT WIN32)
     set_target_properties(LunarCLI PROPERTIES OUTPUT_NAME lunar-cli)
