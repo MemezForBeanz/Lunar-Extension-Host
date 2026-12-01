@@ -94,6 +94,7 @@ function M.configure(opts)
 
 	if ok_logging and ok_console and opts.console ~= false then
 		root.sinks[#root.sinks + 1] = logging.console {
+			destination = "stderr",
 			logPattern = "%message\n",
 			logLevel = root.level,
 		}

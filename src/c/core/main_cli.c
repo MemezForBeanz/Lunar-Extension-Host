@@ -18,6 +18,8 @@
 #include <windows.h>
 #else
 #include <unistd.h>
+#include <poll.h>
+#include <errno.h>
 #endif
 #include <signal.h>
 #include <stdio.h>
@@ -100,6 +102,43 @@ static int l_stop_requested(lua_State *L)
     return 1;
 }
 
+/* Return an available chunk and an EOF flag without waiting for input. */
+static int l_stdin_poll(lua_State *L)
+{
+    char buffer[8192];
+    size_t count = 0;
+    int eof = 0;
+#ifdef _WIN32
+    HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD available = 0, received = 0;
+    DWORD kind = GetFileType(input);
+    if (kind == FILE_TYPE_PIPE) {
+        if (!PeekNamedPipe(input, NULL, 0, NULL, &available, NULL)) eof = 1;
+        if (available > 0) {
+            DWORD limit = available < sizeof(buffer) ? available : (DWORD)sizeof(buffer);
+            if (!ReadFile(input, buffer, limit, &received, NULL)) eof = 1;
+            count = received;
+        }
+    } else if (kind == FILE_TYPE_DISK) {
+        if (!ReadFile(input, buffer, sizeof(buffer), &received, NULL) || received == 0) eof = 1;
+        count = received;
+    } else {
+        /* MCP stdio is a pipe protocol, never a console line read. */
+        eof = 1;
+    }
+#else
+    struct pollfd input = { STDIN_FILENO, POLLIN, 0 };
+    if (poll(&input, 1, 0) > 0) {
+        ssize_t n = read(STDIN_FILENO, buffer, sizeof(buffer));
+        if (n > 0) count = (size_t)n;
+        else if (n == 0 || (errno != EINTR && errno != EAGAIN)) eof = 1;
+    }
+#endif
+    lua_pushlstring(L, buffer, count);
+    lua_pushboolean(L, eof);
+    return 2;
+}
+
 /* ---- paths --------------------------------------------------------------- */
 
 /* The folder holding this executable, into `buf`; empty when it can't tell. */
@@ -144,6 +183,10 @@ static void set_exe_paths(lua_State *L)
 
 static int run_headless(lua_State *L, int argc, char **argv)
 {
+    lua_pushstring(L, LUNAR_APP_VERSION);
+    lua_setglobal(L, "LUNAR_APP_VERSION");
+    lua_pushcfunction(L, l_stdin_poll);
+    lua_setglobal(L, "LUNAR_STDIN_POLL");
     set_exe_paths(L);
     preload_lua_modules(L);
     install_stop_handlers();

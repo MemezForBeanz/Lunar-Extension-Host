@@ -37,7 +37,7 @@ end
 local Server = {}
 Server.__index = Server
 local TOKEN = "^[!#$%%&'*+%.%^_`|~%w-]+$"
-local reasons = { [200] = "OK", [201] = "Created", [204] = "No Content",
+local reasons = { [200] = "OK", [201] = "Created", [202] = "Accepted", [204] = "No Content", [403] = "Forbidden",
 	[400] = "Bad Request", [401] = "Unauthorized", [404] = "Not Found",
 	[405] = "Method Not Allowed", [408] = "Request Timeout", [413] = "Payload Too Large",
 	[417] = "Expectation Failed", [500] = "Internal Server Error", [501] = "Not Implemented" }
@@ -124,7 +124,7 @@ function Server:route(method, pattern, handler, opts)
 		end
 	end
 	local handle = { method = method:upper(), pattern = "^" .. table.concat(parts, "/") .. "$",
-		names = names, handler = handler, public = opts and opts.public }
+		names = names, handler = handler, public = opts and opts.public, raw_json = opts and opts.raw_json }
 	self.routes[#self.routes + 1] = handle
 	return handle
 end
@@ -212,7 +212,11 @@ local function read_request(self, conn, client, metadata)
 	local req = { method = method, path = path, query = query, headers = headers,
 		params = {}, body = body, client = client }
 	local media = (headers["content-type"] or ""):lower():match("^%s*([^;%s]+)")
-	if media == "application/json" or (media and media:match("^application/.+%+json$")) then
+	local raw_json = false
+	for _, route in ipairs(self.routes) do
+		if route.raw_json and path:match(route.pattern) then raw_json = true break end
+	end
+	if not raw_json and (media == "application/json" or (media and media:match("^application/.+%+json$"))) then
 		local ok, json = pcall(cjson.decode, body)
 		if not ok then return nil, failure(400, "invalid JSON") end
 		req.json = json

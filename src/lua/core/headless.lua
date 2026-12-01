@@ -40,6 +40,10 @@ usage: lunar-cli --headless [options]
   --require ID       fail to start unless extension ID loads (repeatable)
   --stop-grace SECS  on stop, let running jobs finish for up to SECS (default 60)
   --listen HOST:PORT enable HTTP (explicit host required; default off)
+  --mcp              serve MCP at POST /mcp (requires --listen)
+  --mcp-stdio        serve newline-delimited MCP on stdin/stdout
+  --mcp-write NAMES  let these callers use write tools: token names, or "stdio"
+                     (comma-separated; default: read tools only, for everyone)
   --tokens-file PATH bearer tokens, one "name token" per line (required with --listen)
   --tls-cert PATH    PEM certificate (required with --tls-key; mandatory off loopback)
   --tls-key PATH     PEM private key (required with --tls-cert)
@@ -70,6 +74,16 @@ function M.parse_args(argv)
 			v, err = value(a); opts.pack = v
 		elseif a == "--dev" then
 			opts.dev = true
+		elseif a == "--mcp" then
+			opts.mcp = true
+		elseif a == "--mcp-stdio" then
+			opts.mcp_stdio = true
+		elseif a == "--mcp-write" then
+			v, err = value(a)
+			if v then
+				opts.mcp_write = opts.mcp_write or {}
+				for name in v:gmatch("[^,%s]+") do opts.mcp_write[name] = true end
+			end
 		elseif a == "--extensions" then
 			v, err = value(a); opts.extensions[#opts.extensions + 1] = v
 		elseif a == "--until-idle" then
@@ -115,6 +129,8 @@ function M.parse_args(argv)
 	if #opts.extensions > 0 and not opts.dev then
 		return nil, "--extensions needs --dev"
 	end
+	if opts.mcp and not opts.listen then return nil, "--mcp requires --listen" end
+	if opts.mcp_stdio and (opts.mcp or opts.listen) then return nil, "--mcp-stdio cannot be combined with HTTP" end
 	if (opts.tls_cert ~= nil) ~= (opts.tls_key ~= nil) then
 		return nil, "--tls-cert and --tls-key must be supplied together"
 	end
@@ -175,6 +191,15 @@ end
 -- @treturn[2] nil
 -- @treturn[2] string error
 function M.boot(opts)
+	if opts.mcp_stdio then
+		-- Keep incidental extension prints and default writes off the wire.
+		io.output(io.stderr)
+		_G.print = function(...)
+			local values = {}
+			for i = 1, select("#", ...) do values[i] = tostring(select(i, ...)) end
+			io.stderr:write(table.concat(values, "\t"), "\n")
+		end
+	end
 	local log = require("core.lib.log")
 	log.configure({ level = opts.log_level or "INFO" })
 	local hlog = log.get("headless")
@@ -231,7 +256,11 @@ function M.boot(opts)
 	})
 
 	local HostAPI = require("core.classes.HostAPI")
+	local mcp = require("core.lib.Mcp").new({ loop = loop, write = opts.mcp_write,
+		version = LUNAR_APP_VERSION,
+		transport = opts.mcp_stdio and "stdio" or (opts.mcp and "http" or nil) })
 	local host = HostAPI:new({
+		mcp = mcp,
 		loop = loop,
 		http_server = server,
 		state_dir = opts.state_dir,
@@ -245,6 +274,7 @@ function M.boot(opts)
 		end,
 	})
 	if server then
+		if opts.mcp then require("core.lib.McpTransport").http(mcp, server) end
 		server:route("GET", "/health", function()
 			return { json = { ok = not host:isStopping() } }
 		end, { public = true })
@@ -278,6 +308,11 @@ function M.boot(opts)
 		end
 	end
 	host:_markShown()
+	if opts.mcp_stdio then
+		if type(LUNAR_STDIN_POLL) ~= "function" then return nil, "stdio requires the lunar-cli launcher" end
+		require("core.lib.McpTransport").stdio(mcp, loop, LUNAR_STDIN_POLL,
+			function(line) io.stdout:write(line); io.stdout:flush() end)
+	end
 	return { host = host, extensions = ext_mgr, loop = loop, profile = profile, log = hlog, server = server }
 end
 
