@@ -44,9 +44,6 @@ end
 -- @treturn string
 function M.renderer_for(value) return value == false and "warp" or "auto" end
 
---- Tell the ImGui host which renderer `value` asks for; with `apply`, a live device is
--- re-made at the next frame (the device reset path) if that changes it. No-op elsewhere.
--- @treturn boolean whether a host took it
 --- The renderer the environment forces (`LUNAR_RENDERER`), or nil. The host then ignores
 -- the preference, so the setting can't change anything. Any non-empty value counts, as
 -- it does in the host (lunarimgui.cpp checks only that the variable is non-empty).
@@ -64,10 +61,20 @@ function M.renderer_supported()
 	return ok and type(api) == "table" and api.renderer_preference ~= nil
 end
 
-function M.apply_renderer(value, apply)
+local function renderer_preference(...)
 	local ok, api = pcall(require, "lunarimgui")
-	if not (ok and type(api) == "table" and api.renderer_preference) then return false end
-	return (pcall(api.renderer_preference, M.renderer_for(value), apply == true))
+	if not (ok and type(api) == "table" and api.renderer_preference) then return nil end
+	local called, preference, pending = pcall(api.renderer_preference, ...)
+	if called then return preference, pending end
+end
+
+--- Request a renderer preference. A live reset, when needed, finishes at the next frame.
+-- @treturn boolean whether the host accepted the request
+-- @treturn boolean whether the reset is pending
+function M.apply_renderer(value, apply)
+	local want = M.renderer_for(value)
+	local preference, pending = renderer_preference(want, apply == true)
+	return preference == want, pending == true
 end
 
 --- Build the section and register it with the host.
@@ -224,12 +231,36 @@ function M.register(opts)
 		-- start. Off: the software renderer (WARP), with the baked glass. Applies at once.
 		local hw = iup.flattoggle({ TITLE = "", THEMEROLE = "flattoggle",
 			VALUE = settings:get("hardware_acceleration") ~= false and "ON" or "OFF" })
+		local waiting
+		local function restore_toggle()
+			iup.SetAttribute(hw, "VALUE", settings:get("hardware_acceleration") ~= false and "ON" or "OFF")
+		end
 		function hw:valuechanged_cb()
+			if waiting then return iup.DEFAULT end
 			local on = iup.GetAttribute(hw, "VALUE") == "ON"
-			if set_and_save("hardware_acceleration", on) and not M.apply_renderer(on, true) then
-				-- the host refused it: show and keep what it still runs
-				set_and_save("hardware_acceleration", not on)
-				iup.SetAttribute(hw, "VALUE", on and "OFF" or "ON")
+			if settings:isLocked("hardware_acceleration") or M.renderer_override() then
+				restore_toggle()
+				return iup.DEFAULT
+			end
+			local accepted, pending = M.apply_renderer(on, true)
+			if accepted and pending then
+				iup.SetAttribute(hw, "ACTIVE", "NO")
+				waiting = iup.timer({ TIME = "25" })
+				function waiting:action_cb()
+					local preference, still_pending = renderer_preference()
+					if still_pending then return iup.DEFAULT end
+					iup.Destroy(self)
+					waiting = nil
+					iup.SetAttribute(hw, "ACTIVE", "YES")
+					if preference == M.renderer_for(on) then set_and_save("hardware_acceleration", on)
+					else restore_toggle() end
+					return iup.DEFAULT
+				end
+				waiting.RUN = "YES"
+			elseif accepted then
+				set_and_save("hardware_acceleration", on)
+			else
+				restore_toggle()
 			end
 			return iup.DEFAULT
 		end
