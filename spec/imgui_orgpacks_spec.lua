@@ -11,7 +11,7 @@ local CASES = {
 	{ "hpe/extensions/hpe-theme", 1, 1, 0, 6, 1 },
 	{ "microchip/extensions/blackduck", 1, 2, 10, 16, 1 }, -- council redesign: two pages
 	{ "microchip/extensions/microchip-theme", 1, 1, 0, 6, 1 },
-	{ "microchip/extensions/timeclock", 1, 1, 14, 16, 1 },
+	{ "microchip/extensions/timeclock", 1, 1, 12, 16, 1 }, -- sign-in, forget and website moved into a menu
 }
 
 describe("organization packs on the ImGui host", function()
