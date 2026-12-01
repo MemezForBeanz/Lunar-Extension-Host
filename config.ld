@@ -77,6 +77,7 @@ topics = {
 	"docs/tab-groups.md",
 	"docs/ui-recipes.md",
 	"docs/routing.md",
+	"docs/diff.md",
 	"docs/theming.md",
 	"docs/motion.md",
 	"docs/logging.md",

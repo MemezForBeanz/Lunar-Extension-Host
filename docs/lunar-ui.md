@@ -619,7 +619,8 @@ checked with `ui_probe.lua` and `ui_capture.lua` as the status bar was.
    host and the code editor stay imperative behind component boundaries**: components render
    the strips and hold refs; pointer-driven drags, snapshots and native child windows are
    services they call.
-9. `CodeView`, `CodeBinder`, `CodeWorkbench`, `CodePopup`: Scintilla stays a
+9. `CodeView`, `CodeBinder`, `CodeWorkbench`, `CodePopup`: see [read-only comparisons](diff.md)
+   for `ctx:openDiff`, file diff addresses, modes, and keyboard controls. Scintilla stays a
    `ui.host("scintilla")` with refs for the message API; only the surrounding chrome moves.
 10. `VideoHost`, `BackgroundWindow`, `Fullscreen`, `MonitorFit`, `WindowChrome`: native
     windows and OS state; imperative services that components call through refs.

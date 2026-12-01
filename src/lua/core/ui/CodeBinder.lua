@@ -26,6 +26,9 @@ CodeBinder.__index = CodeBinder
 CodeBinder.MAX_BYTES = 4 * 1024 * 1024
 
 local SEVERITY = { "error", "warning", "info", "hint" }
+-- Multiple Code surfaces may show the same file at once. Closing one must not
+-- send didClose for a document still used by another bound view.
+local leases = setmetatable({}, { __mode = "k" })
 
 --- Attach a view to its file's server.
 --
@@ -46,13 +49,15 @@ function CodeBinder.attach(opts)
 		_iup = opts.iup,
 		_view = opts.view,
 		_path = opts.path,
-		_uri = Uri.fromPath(opts.path),
+		_uri = opts.uri or Uri.fromPath(opts.path),
 		_registry = opts.registry,
 		_diagnostics = opts.diagnostics,
 		_popup = opts.popup,
 		_navigate = opts.navigate,
 		_on_status = opts.on_status,
 		_on_key = opts.on_key,
+		_on_tokens = opts.on_tokens,
+		_snapshot_uri = opts.snapshot_uri,
 	}, CodeBinder)
 	self:_connect()
 	self:_hook()
@@ -73,6 +78,12 @@ function CodeBinder:refreshStatus()
 	local state, detail = client.state, client.detail
 	if state == "running" then
 		self:_status("running", entry.name .. " language server is running.")
+		if self._on_tokens and not self._semantic_requested and client:supports("semanticTokens") then
+			self._semantic_requested = true
+			self._semantic_request = client:semanticTokens(self._uri, function(tokens)
+				if not self._detached and tokens then self._on_tokens(tokens) end
+			end)
+		end
 	elseif state == "starting" then
 		self:_status("starting", "Starting the " .. entry.name .. " language server...")
 	elseif state == "restarting" then
@@ -101,6 +112,11 @@ function CodeBinder:_connect()
 	local client, entry, language = self._registry:clientFor(self._path)
 	if not client then return self:refreshStatus() end
 	self._client, self._entry = client, entry
+	local existing = client.documents and client.documents:get(self._uri)
+	if self._snapshot_uri and existing and existing.text ~= text then self._uri = self._snapshot_uri end
+	leases[client] = leases[client] or {}
+	local key = Uri.key(self._uri)
+	leases[client][key] = (leases[client][key] or 0) + 1
 	client:open(self._uri, language, text)
 	self._stop_listening = self._diagnostics:onChange(function(uri)
 		if Uri.key(uri) == Uri.key(self._uri) then self:_drawDiagnostics() end
@@ -109,8 +125,32 @@ function CodeBinder:_connect()
 	self:refreshStatus()
 end
 
+-- A comparison is an immutable snapshot. If an editor changes the shared file
+-- document, move this binding to its private virtual URI before asking about
+-- positions, rather than changing the editor's server document back underneath it.
+function CodeBinder:_ensureSnapshot()
+	local client = self._client
+	if not (self._snapshot_uri and client and client.documents) then return end
+	local doc = client.documents:get(self._uri)
+	if not doc or doc.text == self._view:text() or self._uri == self._snapshot_uri then return end
+	local references, key = leases[client], Uri.key(self._uri)
+	if references then
+		references[key] = (references[key] or 1) - 1
+		if references[key] <= 0 then references[key] = nil; client:close(self._uri) end
+	end
+	self._uri = self._snapshot_uri
+	references = references or {}
+	leases[client] = references
+	key = Uri.key(self._uri)
+	references[key] = (references[key] or 0) + 1
+	client:open(self._uri, doc.language_id, self._view:text())
+	self._semantic_requested = nil
+	self:_status(self.state, "Snapshot uses a virtual document; language server support varies.")
+end
+
 -- The store holds protocol positions; the view wants byte columns.
 function CodeBinder:_drawDiagnostics()
+	self:_ensureSnapshot()
 	local client = self._client
 	if not client then return end
 	local list = {}
@@ -133,6 +173,7 @@ local function diagnostic_text(d)
 end
 
 function CodeBinder:_hover(line, column, point)
+	self:_ensureSnapshot()
 	local view, popup, client = self._view, self._popup, self._client
 	if self._hover_request then self._hover_request.cancel() end
 	self._hover_request = nil
@@ -241,6 +282,7 @@ end
 
 --- Go to the definition of what is at a place (default: the caret).
 function CodeBinder:definition(line, column)
+	self:_ensureSnapshot()
 	local client, view = self._client, self._view
 	if not (client and client:supports("definition")) then
 		self:_status(self.state, "Go to definition is not available for this file.")
@@ -387,7 +429,15 @@ function CodeBinder:detach()
 	if self._hover_request then self._hover_request.cancel() end
 	if self._list_request then self._list_request.cancel() end
 	pcall(function() self._popup:hide() end)
-	if self._client then self._client:close(self._uri) end
+	if self._semantic_request then self._semantic_request.cancel() end
+	if self._client then
+		local references, key = leases[self._client], Uri.key(self._uri)
+		if references then references[key] = (references[key] or 1) - 1 end
+		if not references or references[key] <= 0 then
+			if references then references[key] = nil end
+			self._client:close(self._uri)
+		end
+	end
 	self._client = nil
 end
 
