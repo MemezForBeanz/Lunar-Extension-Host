@@ -204,12 +204,18 @@ local function draw(e, st, dc, rt)
 		if attr(e, "FULLLINESONLY") == "YES" and y + ch > st.y + st.h then break end
 		-- SCI_SETCARETLINEBACK (CodeView themes it), then the IUP attribute, then Scintilla's default
 		if st.data.caret_line_visible and i - 1 == caret_line then dc:fill(st.x, y, st.w, ch, st.data.caret_line_back or attr(e, "CARETLINEBACKCOLOR") or "240 240 240") end
+		for _, mark in ipairs(st.data.doc.marks[i - 1] or {}) do
+			if (st.data.marker_symbol or {})[mark.number] == 22 then
+				dc:fill(st.x, y, st.w, ch, st.data.marker_back[mark.number] or bg)
+			end
+		end
 		if (st.data.margin_width[0] or 0) > 0 then
-			dc:text(tostring(i), st.x + 4, y, st.data.margin_width[0] - 8, ch, attr(e, "MARGINFGCOLOR") or "120 120 120", f, { align = "right", clip = true })
+			local label = st.data.margin_type[0] == 4 and ((st.data.margin_text or {})[i - 1] or "") or tostring(i)
+			dc:text(label, st.x + 4, y, st.data.margin_width[0] - 8, ch, attr(e, "MARGINFGCOLOR") or "120 120 120", f, { align = "right", clip = true })
 		end
 		for _, mark in ipairs(st.data.doc.marks[i - 1] or {}) do
 			local marker = mark.number
-			if true and (st.data.margin_width[1] or 0) > 0 then
+			if (st.data.marker_symbol or {})[marker] ~= 22 and (st.data.margin_width[1] or 0) > 0 then
 				draw_marker(dc, st.data, marker, st.x + (st.data.margin_width[0] or 0) + 7, y, ch)
 			end
 		end
@@ -255,7 +261,11 @@ local function draw(e, st, dc, rt)
 			if line >= first then
 				local x = st.x + margin + 4 + (range[1] - line_start(text, line)) * cw - (st.data.x_offset or 0)
 				local width = math.max(cw, (range[2] - range[1]) * cw)
-				for xx = x, x + width - 1, 4 do dc:line(xx, st.y + (line - first + 1) * ch - 2, math.min(xx + 2, x + width), st.y + (line - first + 1) * ch - 1, c, 1) end
+				if st.data.indic_style[indic] == 7 then
+					dc:rect(x, st.y + (line - first) * ch, width, ch, c, { thickness = 1 })
+				else
+					for xx = x, x + width - 1, 4 do dc:line(xx, st.y + (line - first + 1) * ch - 2, math.min(xx + 2, x + width), st.y + (line - first + 1) * ch - 1, c, 1) end
+				end
 			end
 		end
 	end

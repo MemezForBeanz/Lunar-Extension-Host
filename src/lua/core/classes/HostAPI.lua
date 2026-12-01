@@ -1217,6 +1217,18 @@ function HostAPI:openCode(path, line, column)
     return nil, type(result) == "table" and result.message or tostring(result)
 end
 
+--- Open two read-only sources in the Code tab without replacing the tool page.
+-- Each side is `{path=absolute_path}` or `{text=contents,name=filename}`.
+-- See docs/diff.md for captions, ranges, focus and presentation modes.
+-- @tparam table spec comparison descriptor
+-- @treturn[1] table comparison handle
+-- @treturn[2] nil
+-- @treturn[2] string reason ("no UI" in headless mode)
+function HostAPI:openDiff(spec)
+    if not self._open_diff then return nil, "no UI" end
+    return self._open_diff(spec)
+end
+
 --- Run `fn` once the main window is shown and all widgets are mapped.
 --
 -- If the window is already shown, `fn` runs immediately (post-show semantics still
