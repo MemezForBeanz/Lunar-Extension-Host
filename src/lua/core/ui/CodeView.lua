@@ -292,6 +292,21 @@ function CodeView.colors(palette)
 	}
 end
 
+--- Comparison backgrounds and syntax colours with contrast checked against
+-- every possible row tint, using the same WCAG helpers as ordinary code text.
+function CodeView.diffColors(p)
+	p = p or {}
+	local colors = CodeView.colors(p)
+	local backgrounds = {}
+	for i, color in ipairs({ p.success or colors.string, p.error or colors.error, p.warning or colors.number, p.info or colors.keyword }) do
+		backgrounds[i] = mix(colors.surface, color, 0.10)
+	end
+	for _, role in ipairs({ "text", "comment", "keyword", "type", "string", "number", "preprocessor", "property", "operator", "error" }) do
+		for _, background in ipairs(backgrounds) do colors[role] = CodeView.readable(colors[role], background, colors.text, role == "comment" and 3.5 or 4.5) end
+	end
+	return colors, backgrounds
+end
+
 -- A monospaced face from a theme font (`"Segoe UI, 10"`): the size follows the theme.
 function CodeView.font(theme_font)
 	local size = tonumber(tostring(theme_font or ""):match("(%d+)%s*$")) or 10
@@ -657,6 +672,8 @@ function CodeView:_configure()
 	self:_send(SCI.SETREADONLY, self._read_only and 1 or 0)
 	self:_drawDiagnostics()
 	if self._fragments then self:setFragments(self._fragments) end
+	if self._projection then self:setSourceRows(self._projection.sources, self._projection.rows) end
+	if self._decorations then self:setLineDecorations(self._decorations) end
 	if self._pending_goto then
 		local target = self._pending_goto
 		self._pending_goto = nil
@@ -705,6 +722,7 @@ function CodeView:_applyTheme()
 	self._digits = nil
 	self:_syncNumbers()
 	self:_updateBars()
+	if self._decorations then self:setLineDecorations(self._decorations) end
 	if self._corner then pcall(self._iup.Update, self._corner) end
 	-- A short pane (an editor above the terminal) still shows a few lines of code: the
 	-- page around the view keeps this, and the pane split gives way to it.
@@ -719,7 +737,10 @@ end
 -- theming anything above this control undoes the code font and the language colours.
 -- The lexer keeps its place: only the style table needs writing again.
 function CodeView:restyle()
-	if self._ready then self:_applyTheme() end
+	if self._ready then
+		self:_applyTheme()
+		if self._projection then self:setSourceRows(self._projection.sources, self._projection.rows) end
+	end
 end
 
 function CodeView:_afterThemePass()
@@ -1166,5 +1187,93 @@ function CodeView:onClick(fn) self._on_click = fn end
 function CodeView:onScroll(fn) self._on_scroll = fn end
 --- `fn()` when the view loses the keyboard.
 function CodeView:onBlur(fn) self._on_blur = fn end
+
+--- First displayed row, for linked read-only comparison panes.
+function CodeView:firstVisibleLine()
+	if self._ready and sci then return self:_send(SCI.GETFIRSTVISIBLELINE) end
+	return 0
+end
+
+--- Scroll without moving the caret or taking keyboard focus.
+function CodeView:scrollToLine(line)
+	if self._ready and sci then self:_scrollTo(true, line) end
+end
+
+--- Colour projected rows from complete source documents. Lexing the originals
+-- preserves multiline comments and strings across collapsed sections; inline
+-- comparisons may contain two entirely different languages in one surface.
+function CodeView:setSourceRows(sources, rows)
+	self._projection = { sources = sources, rows = rows }
+	if not (self._ready and sci) then return end
+	local source_styles = {}
+	self._source_lexers = self._source_lexers or setmetatable({}, { __mode = "k" })
+	for key, source in pairs(sources) do
+		local text = source.text:gsub("\r\n", "\n")
+		local language = CodeView.LANGUAGES[CodeView.languageOf(source.path or source.name)] or CodeView.LANGUAGES.text
+		local ranges = self._source_lexers[source]
+		if not ranges then ranges = self:_lexText(text, language); self._source_lexers[source] = ranges end
+		local lines, offset, cursor = {}, 0, 1
+		for line in (text .. "\n"):gmatch("(.-)\n") do
+			local tokens = {}
+			while ranges[cursor] and ranges[cursor].start + ranges[cursor].length <= offset do cursor = cursor + 1 end
+			local i = cursor
+			while ranges[i] and ranges[i].start < offset + #line do
+				local r = ranges[i]
+				local first, last = math.max(offset, r.start), math.min(offset + #line, r.start + r.length)
+				tokens[#tokens + 1] = { start = first - offset, length = last - first, role = r.role }
+				i = i + 1
+			end
+			lines[#lines + 1] = tokens
+			offset = offset + #line + 1
+		end
+		source_styles[key] = lines
+		for _, token in ipairs(source.semantic or {}) do
+			local target = lines[(token.line or 0) + 1]
+			if target then target[#target + 1] = { start = token.column, length = token.length, role = token.role } end
+		end
+	end
+	local fragments, offset = {}, 0
+	for _, row in ipairs(rows) do
+		fragments[#fragments + 1] = { start = offset, length = row.length, tokens = (source_styles[row.side] or {})[row.line] }
+		offset = offset + row.length + 1
+	end
+	self:setFragments(fragments)
+end
+
+--- Overlay comparison rows without replacing syntax or diagnostic styles.
+-- Reserved markers 20..23 and indicators 20..21 belong to this surface. Their
+-- colours use existing palette roles and a very light background mix so code
+-- retains its contrast in every bundled light and dark theme.
+function CodeView:setLineDecorations(rows)
+	self._decorations = rows
+	if not (self._ready and sci) then return end
+	local colors, backgrounds = CodeView.diffColors(palette())
+	self._colors = colors
+	local foreground = { colors.string, colors.error, colors.number, colors.keyword }
+	for i, color in ipairs(backgrounds) do
+		self:_send(SCI.MARKERDEFINE, 19 + i, 22) -- SC_MARK_BACKGROUND
+		self:_send(SCI.MARKERSETBACK, 19 + i, bgr(color))
+		self:_send(SCI.MARKERDELETEALL, 19 + i)
+	end
+	for i = 20, 21 do
+		self:_send(SCI.SETINDICATORCURRENT, i)
+		self:_send(SCI.INDICATORCLEARRANGE, 0, self:_send(SCI.GETLENGTH))
+		self:_send(SCI.INDICSETSTYLE, i, 7) -- INDIC_ROUNDBOX
+		self:_send(SCI.INDICSETFORE, i, bgr(foreground[i == 20 and 2 or 1]))
+	end
+	self:_send(SCI.SETMARGINTYPEN, MARGIN_NUMBERS, 4) -- SC_MARGIN_TEXT
+	self:_send(SCI.SETMARGINWIDTHN, MARGIN_NUMBERS, sci.sends(self._control, SCI.TEXTWIDTH, STYLE_LINENUMBER, "99999 99999 "))
+	for index, row in ipairs(rows or {}) do
+		local line = index - 1
+		sci.sends(self._control, 2530, line, row.label or "") -- SCI_MARGINSETTEXT
+		self:_send(2532, line, STYLE_LINENUMBER) -- SCI_MARGINSETSTYLE
+		local mark = row.kind == "insert" and 20 or row.kind == "delete" and 21 or row.kind == "change" and 22 or row.kind == "focus" and 23
+		if mark then self:_send(SCI.MARKERADD, line, mark) end
+		for _, span in ipairs(row.words or {}) do
+			self:_send(SCI.SETINDICATORCURRENT, row.side == "left" and 20 or 21)
+			self:_send(SCI.INDICATORFILLRANGE, self:_position(line, span.start), span.length)
+		end
+	end
+end
 
 return CodeView

@@ -135,6 +135,7 @@ function Workbench.install(opts)
 	})
 
 	host:registerRouteService("code", function(route) return self:_route(route) end)
+	host._open_diff = function(spec) return self:openDiff(spec) end
 	self._diagnostics:onChange(function() self:_countsChanged() end)
 	Languages.onChange(host, function() self:_serversChanged() end)
 	self:_registerCommands()
@@ -261,6 +262,10 @@ function Workbench:_buildCodePage()
 	self._host:setHostTabRoute("code", function()
 		local doc = bench:_current()
 		if not doc then return nil end
+		if doc.diff then
+			if doc.route then doc.route.params.mode = doc.diff.model.mode end
+			return doc.route
+		end
 		local line = doc.view:caret()
 		return { kind = "code", target = "open", params = { path = doc.path, line = line + 1 } }
 	end)
@@ -282,6 +287,7 @@ function Workbench:_find(path)
 end
 
 function Workbench:_title(doc)
+	if doc.diff then return doc.title end
 	local name = Workbench.splitPath(doc.path)
 	return doc.view:isModified() and (name .. " *") or name
 end
@@ -298,6 +304,12 @@ end
 -- Put the toolbar and the message line in step with a document.
 function Workbench:_activated(doc)
 	local iup = self._iup
+	if doc and doc.diff then
+		Kit.show(iup, self._toolbar, false, self._anchor)
+		Kit.show(iup, self._settings_link, false)
+		iup.SetAttribute(self._message, "TITLE", "Read-only comparison; F7 next change, Shift+F7 previous change.")
+		return
+	end
 	Kit.show(iup, self._toolbar, doc ~= nil, self._anchor)
 	if not doc then
 		iup.SetAttribute(self._message, "TITLE", "")
@@ -391,6 +403,70 @@ local function is_writable(path)
 	local file = io.open(path, "r+b")
 	if file then file:close() end
 	return file ~= nil
+end
+
+--- Validate and load a comparison before creating any widgets. Failure leaves
+-- the current page intact; every successful open gets its own Code subtab.
+function Workbench:openDiff(spec)
+	if type(spec) ~= "table" then return nil, "Diff spec must be a table." end
+	if spec.mode and spec.mode ~= "split" and spec.mode ~= "inline" then return nil, "Diff mode must be split or inline." end
+	if spec.title ~= nil and type(spec.title) ~= "string" then return nil, "Diff title must be a string." end
+	if spec.ranges ~= nil and type(spec.ranges) ~= "table" then return nil, "Invalid diff ranges." end
+	local loaded = { title = spec.title or "Comparison", mode = spec.mode or "split", ranges = {} }
+	for _, side in ipairs({ "left", "right" }) do
+		local source = spec[side]
+		if type(source) ~= "table" then return nil, "Diff needs a " .. side .. " source." end
+		local path, text, name
+		if source.path ~= nil then
+			local err
+			path, err = Workbench.normalizePath(source.path)
+			if not path then return nil, err end
+			text, err = read_file(path)
+			if not text then return nil, err end
+			name = Workbench.splitPath(path)
+		elseif type(source.text) == "string" and type(source.name) == "string" and source.name ~= "" then
+			text, name = source.text, source.name
+			if #text > Workbench.MAX_FILE or text:find("%z") then return nil, "Diff source is too large or binary." end
+		else return nil, "Diff source needs a path or text and name." end
+		loaded[side] = { path = path, text = text, name = name }
+		local label = spec[side .. "_label"]
+		if label ~= nil and type(label) ~= "string" then return nil, "Diff labels must be strings." end
+		loaded[side .. "_label"] = label
+		local range = type(spec.ranges) == "table" and spec.ranges[side]
+		if range then
+			if type(range) ~= "table" then return nil, "Invalid diff range." end
+			local first, last = tonumber(range[1] or range.from), tonumber(range[2] or range.to)
+			if not first or not last or first < 1 or last < first then return nil, "Invalid diff range." end
+			loaded.ranges[side] = { math.floor(first), math.floor(last) }
+		end
+	end
+	local focus = spec.focus
+	if focus and (type(focus) ~= "table" or (focus.side ~= "left" and focus.side ~= "right")
+		or type(focus.line) ~= "number" or focus.line < 1) then return nil, "Invalid diff focus." end
+	self:_buildCodePage()
+	local diff = require("core.ui.DiffView").new({
+		iup = self._iup, spec = loaded, registry = self._registry, diagnostics = self._diagnostics, popup = self._popup,
+		open = function(path) return self:open(path) end, navigate = function(locations) self:_navigate(locations) end,
+	})
+	local doc = { diff = diff, title = loaded.title, path = loaded.title, view = diff.views.right,
+		page = diff.page, binder = diff,
+		route = loaded.left.path and loaded.right.path and { kind = "code", target = "diff",
+			params = { left = loaded.left.path, right = loaded.right.path, mode = loaded.mode } } or nil }
+	self._docs[#self._docs + 1] = doc
+	self._iup.Append(self._strip, doc.page)
+	self._iup.Map(doc.page)
+	self._theme(doc.page)
+	self:_syncTitles()
+	self._set_empty(false)
+	self._iup.SetAttribute(self._strip, "VALUEPOS", tostring(#self._docs - 1))
+	self:_reveal(self._page)
+	self:_activated(doc)
+	self._iup.Refresh(self._page)
+	if focus then diff:focus(focus.side, math.floor(focus.line))
+	elseif loaded.ranges.right then diff:focus("right", loaded.ranges.right[1])
+	elseif loaded.ranges.left then diff:focus("left", loaded.ranges.left[1])
+	else diff:jump(1) end
+	return diff
 end
 
 --- Open a file in the Code tab and show it.
@@ -591,7 +667,7 @@ function Workbench:_navigate(locations)
 	if #usable == 0 then return self:_setStatus("The definition is not in a file Lunar can open.") end
 	-- Where the jump started, so Back has somewhere to return to.
 	local doc = self:_current()
-	if doc then
+	if doc and not doc.diff then
 		local line = doc.view:caret()
 		local here = self._history[self._history_at]
 		if here and here.path == doc.path then here.line = line else self:_remember(doc.path, line) end
@@ -730,7 +806,12 @@ end
 
 -- lunar://code/open?path=...&line=...&column=...  and  lunar://code/problems
 function Workbench:_route(route)
-	if route.target == "open" then
+	if route.target == "diff" then
+		local params = route.params or {}
+		local handle, err = self:openDiff({ left = { path = params.left }, right = { path = params.right }, mode = params.mode })
+		if not handle then return nil, { code = "route_unavailable", message = err } end
+		return true, route
+	elseif route.target == "open" then
 		local params = route.params or {}
 		local at = {}
 		if params.line then at.line, at.column = Workbench.index(params.line), Workbench.index(params.column) end

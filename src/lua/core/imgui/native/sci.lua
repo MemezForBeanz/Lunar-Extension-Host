@@ -230,6 +230,8 @@ function M.send(el, msg, w, l)
 		return math.min(i - 1, line_end(text, line))
 	elseif msg == 2266 then return word_boundary(text, clamp(d, w), false)
 	elseif msg == 2267 then return word_boundary(text, clamp(d, w), true)
+	elseif msg == 2530 then d.margin_text = d.margin_text or {}; d.margin_text[w] = tostring(l or ""); return 0
+	elseif msg == 2532 then return 0 -- margin text uses the line-number style
 	elseif msg == 2043 then return d.doc:marker_add(w, tonumber(l) or 0)
 	elseif msg == 2041 then d.marker_fore[w] = Scintilla._bgr_to_rgb(l); return 0
 	elseif msg == 2042 then d.marker_back[w] = Scintilla._bgr_to_rgb(l); return 0
