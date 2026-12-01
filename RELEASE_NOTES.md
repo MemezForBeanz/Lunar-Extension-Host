@@ -1,5 +1,41 @@
 # Lunar Extension Host release notes
 
+## 1.7.0
+
+Lunar is drawn with Dear ImGui, has live Liquid Glass and a reactive background,
+and gains a built-in MCP server and diff views in the Code tab.
+
+- **Dear ImGui host:** the whole interface moved from IUP's native widgets to Dear
+  ImGui (Direct3D 11 on Windows, SDL/OpenGL on Linux), keeping the same extension
+  API. Pages, lists, menus, dialogs and the shell were redesigned on one Carbon
+  layout, with consistent spacing, sentence case and status icons. Org packs and
+  built-in extensions run unchanged.
+- **Liquid Glass and reactive backgrounds:** on hardware Direct3D 11, glass surfaces
+  refract and blur the live interface behind them; on WARP, with hardware
+  acceleration off, or on Linux, baked glass is used. The Lunar themes have a
+  reactive space background that follows the tool rail, and the workspace takes
+  back the rail's space when it collapses.
+- **Hardware acceleration switch:** Settings > Appearance > Advanced switches between
+  the graphics card and the software renderer at once, falls back to the renderer
+  that was running if the switch fails, and saves the choice only when it applied.
+  It is greyed out while `LUNAR_RENDERER` sets the renderer.
+- **Diff views:** extensions can open two files or texts side by side or inline
+  (`ctx:openDiff`, or `lunar://code/diff?left=...&right=...`). Changes are aligned
+  and highlighted word by word, unchanged runs fold, F7 and Shift+F7 move between
+  changes, and both sides keep their language support. See `docs/diff.md`.
+- **MCP server (headless):** extensions with the `mcp` capability expose tools to MCP
+  clients. `lunar-cli --headless --mcp-stdio` serves them on stdin/stdout, and
+  `--mcp` with `--listen` serves `POST /mcp` behind the same bearer tokens and TLS.
+  Read tools are listed by default; write tools only for the callers named with
+  `--mcp-write`. See `docs/mcp.md`.
+- **Fixes:** disabled labels at 5:1 contrast; a scrollbox keeps its offset when it
+  yields leading space; a rail toggle reversed mid-slide lands on the right width;
+  fullscreen state survives minimize and maximize; glass and scene rendering
+  recover from failed draws and device switches; the glass backdrop is built once
+  per palette instead of on every resize.
+- **Build and CI:** Windows, Linux and Linux ImGui builds run in CI; MSYS2's make is
+  installed explicitly.
+
 ## 1.6.2
 
 - **Playback fixes:** the fullscreen button now enters the real window fullscreen
