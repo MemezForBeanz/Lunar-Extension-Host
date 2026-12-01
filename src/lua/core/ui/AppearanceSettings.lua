@@ -48,11 +48,13 @@ function M.renderer_for(value) return value == false and "warp" or "auto" end
 -- re-made at the next frame (the device reset path) if that changes it. No-op elsewhere.
 -- @treturn boolean whether a host took it
 --- The renderer the environment forces (`LUNAR_RENDERER`), or nil. The host then ignores
--- the preference, so the setting can't change anything. `getenv` is for specs.
+-- the preference, so the setting can't change anything. Any non-empty value counts, as
+-- it does in the host (lunarimgui.cpp checks only that the variable is non-empty).
+-- `getenv` is for specs.
 M.getenv = os.getenv
 function M.renderer_override()
 	local v = M.getenv("LUNAR_RENDERER")
-	if v and v:match("%S") then return v end
+	if v and v ~= "" then return v end
 	return nil
 end
 

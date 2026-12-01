@@ -148,6 +148,11 @@ describe("AppearanceSettings", function()
     local s=setup({imgui=true}); local t=toggle(s)
     assert.equal("NO",t.ACTIVE)
     assert.truthy(t.TIP:find("LUNAR_RENDERER=warp",1,true))
+    -- the host counts any non-empty value, blanks included
+    AppearanceSettings.getenv=function(k) if k=="LUNAR_RENDERER" then return "  " end return getenv(k) end
+    assert.equal("  ",AppearanceSettings.renderer_override())
+    AppearanceSettings.getenv=function(k) if k=="LUNAR_RENDERER" then return "" end return getenv(k) end
+    assert.is_nil(AppearanceSettings.renderer_override())
    end)
    AppearanceSettings.getenv=getenv
    assert(ok,err)
