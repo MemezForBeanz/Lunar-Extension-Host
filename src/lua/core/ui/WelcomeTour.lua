@@ -105,7 +105,7 @@ function M.show(opts)
 		PADDING = "12x6",
 	})
 	local dismiss_btn = iup.flatbutton({
-		TITLE = "Not Now",
+		TITLE = "Not now",
 		THEMEROLE = "actionbutton",
 		PADDING = "12x6",
 	})
