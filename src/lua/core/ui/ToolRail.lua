@@ -207,6 +207,9 @@ function ToolRail:toggle()
 				if completed and not self._collapsed then settle() end
 			end })
 	else
+		-- a toggle reversed before the last one's first frame lands on its own width: the
+		-- earlier slide must not run on past it
+		if self._motion then self._motion:cancel({ target = self._anim }) end
 		self._width = nil
 		frame(to)
 		self._width = nil

@@ -48,6 +48,9 @@ describe("imgui scrollbox", function()
 		assert.are.equal("193", iup.GetAttribute(box, "DY"))
 		assert.is_true(tonumber(iup.GetAttribute(box, "YMAX")) <= 193)
 		assert.are.equal(-7, cs.y)
+		-- moving to the top keeps the space given up: the child's last 7 px stay in view
+		iup.SetAttribute(box, "SCROLLTO", "TOP")
+		assert.are.equal(-7, cs.y)
 		-- a genuine overflow still scrolls, from the top
 		box, cs = yielding(150, "8")
 		assert.are.equal("200", iup.GetAttribute(box, "YMAX"))

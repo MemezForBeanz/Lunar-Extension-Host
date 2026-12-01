@@ -38,6 +38,7 @@ struct SceneGpu {
     bool valid = false;    /* the target holds a finished scene */
     bool blurred = false;  /* its blur too */
     bool reusable = false; /* the last full frame may be presented again (see above) */
+    uint64_t replay_revision = 0;
     size_t points = 0;     /* its in-window glass copy points (gg.pts keeps them) */
     ID3D11DeviceContext1 *ctx1 = nullptr;   /* ClearView, to clear only the part in use */
     bool ctx1_asked = false;
@@ -228,8 +229,13 @@ bool scene_pass(ID3D11PixelShader *ps, const GlassLevel &src, const GlassLevel &
    this frame (the font atlas the list's fills use), done before the list draws. */
 bool scene_render(ImVector<ImTextureData*> *textures) {
     if (!sg.emitted || !sg.list || !sg.lv[0].rtv) return false;
-    sg.emitted = false;
     glass_stamp(5);
+    // A final callback acknowledges submission: the backend returns void even when
+    // buffer creation or mapping fails. Remove it before recording the scene diff.
+    bool submitted = false;
+    sg.list->AddCallback([](const ImDrawList *, const ImDrawCmd *cmd) {
+        *static_cast<bool *>(cmd->UserCallbackData) = true;
+    }, &submitted);
     ImDrawData dd;
     dd.Valid = true;
     sg.list->_PopUnusedDrawCmd();
@@ -254,6 +260,10 @@ bool scene_render(ImVector<ImTextureData*> *textures) {
     ImVec2 origin = gg.origin; gg.origin = ImVec2(0, 0);
     ImGui_ImplDX11_RenderDrawData(&dd);
     gg.origin = origin;
+    sg.list->CmdBuffer.pop_back(); // acknowledgement (the empty tail was popped above)
+    sg.list->AddDrawCmd();
+    if (!submitted) { sg.valid = sg.blurred = false; sg.reusable = false; return false; }
+    sg.emitted = false;
     sg.valid = true; sg.blurred = false;
     sg.renders++;
     if (gg.ready && sg.lv[3].rtv) {
@@ -276,4 +286,13 @@ bool scene_render(ImVector<ImTextureData*> *textures) {
     glass_stamp(0);
     scene_diff();   /* what lies under the copies changed only where its sprites did */
     return true;
+}
+
+// Chrome's UV scale can describe a held resize. Convert the scene's last written
+// texel centre into those coordinates, using sharp texels when blur is unavailable.
+void scene_chrome_bounds(int kind, int tex, float ku, float kv, float &bx, float &by) {
+    if (kind != GLASS_CHROME || tex != SCENE_BLUR || ku <= 0 || kv <= 0 || !sg.tw || !sg.th) return;
+    float scale = sg.blurred && gg.ready && sg.lv[3].srv ? 4.0f : 1.0f;
+    bx = (std::ceil(sg.vw / scale) - 0.5f) * scale / (sg.tw * ku);
+    by = (std::ceil(sg.vh / scale) - 0.5f) * scale / (sg.th * kv);
 }

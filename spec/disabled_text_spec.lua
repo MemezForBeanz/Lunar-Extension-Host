@@ -42,7 +42,9 @@ describe("disabled labels", function()
 		assert.is_false(got.active)
 	end)
 
-	it("gives every Lunar and Fluent theme's buttons a disabled label at 4.5:1 on their fill", function()
+	-- the token keeps 5:1 (docs/theming.md, fluent_rules.disabledText): a small label's
+	-- anti-aliased strokes measure about 0.2 under it; the drawn audit below checks 4.5:1
+	it("gives every Lunar and Fluent theme's buttons a disabled label at 5:1 on their fill", function()
 		local lunar = require("core.classes.Themes.lunar_rules")
 		local roles = { "flatbutton", "primary_btn", "actionbutton", "ghost_btn", "danger_btn", "link_btn", "icon_btn" }
 		for _, name in ipairs({ "LunarDarkTheme", "LunarLightTheme", "OneDarkProTheme", "OneLightTheme" }) do
@@ -53,7 +55,7 @@ describe("disabled labels", function()
 				if r and r.inactivefg then
 					assert.is_not_nil(r.inactivetext, name .. "." .. role)
 					local ratio = lunar.contrast(r.inactivetext, r.inactivebg)
-					assert.is_true(ratio >= 4.5, ("%s.%s %.2f:1"):format(name, role, ratio))
+					assert.is_true(ratio >= 5, ("%s.%s %.2f:1"):format(name, role, ratio))
 					-- quieter than the muted text it comes from, where that reads
 					local muted = lunar.contrast(r.inactivefg, r.inactivebg)
 					if muted >= 5 then assert.is_true(ratio < muted, name .. "." .. role) end

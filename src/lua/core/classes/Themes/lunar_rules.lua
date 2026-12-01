@@ -560,8 +560,11 @@ function M.build(p)
             [tostring(p.accentSoft)] = true }
         for role, r in pairs(rules) do
             if role ~= "primary_btn" and type(r) == "table" then
-                if r.hover and old_hover[tostring(r.hover)] then r.hover = lift end
-                if r.hover and old_press[tostring(r.hover)] then r.hover = press end
+                -- matched on the original value, so a `lift` equal to an old pressed grey
+                -- is not then replaced again by `press`
+                local was = r.hover and tostring(r.hover)
+                if was and old_hover[was] then r.hover = lift
+                elseif was and old_press[was] then r.hover = press end
                 if r.pressed and (old_press[tostring(r.pressed)] or old_hover[tostring(r.pressed)]) then r.pressed = press end
                 if r.selbg and (old_press[tostring(r.selbg)] or old_hover[tostring(r.selbg)]) then r.selbg = press end
                 if r.itemradius then r.itemradius = R end

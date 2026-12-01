@@ -154,7 +154,17 @@ describe("core.ui.ToolRail", function()
 			assert.equal(0, settled[#settled])
 			assert.equal(48, motion.running[1].to)
 		end)
-		it("reports the room below its entries from its layout", function()
+		it("stops an extension reversed before its first frame", function()
+			local rail = fixture()
+			local motion = director()
+			rail._motion = motion
+			rail:toggle()                       -- extend: queued, no frame yet
+			rail:toggle()                       -- and straight back
+			for _, spec in ipairs(motion.running) do assert.not_equal(176, spec.to) end
+			assert.is_true(rail._collapsed)
+			assert.equal(48, rail:width())
+		end)
+				it("reports the room below its entries from its layout", function()
 			local rail = fixture()
 			assert.equal("number", type(rail:room()))
 		end)

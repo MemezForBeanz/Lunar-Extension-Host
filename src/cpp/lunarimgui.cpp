@@ -114,6 +114,7 @@ struct State {
     std::string renderer_requested = "auto", renderer = "uninitialized", renderer_status = "not_open";
     /* Settings > Appearance > Hardware acceleration: "auto" (on) or "warp" (off);
        LUNAR_RENDERER overrides it. `reselect`: apply a changed preference at the next frame. */
+    std::string renderer_previous_preference = "auto";
     std::string renderer_preference = "auto"; bool reselect = false, reselecting = false;
     std::string renderer_error; HRESULT device_reason = S_OK;
     std::string adapter_description, fallback_reason;
@@ -1140,7 +1141,7 @@ bool restore_renderer(bool reset) {
     bool force_hardware = requested == "hardware" || requested == "gpu";
     /* A removed hardware adapter should not be retried forever: reset directly onto
        WARP, while an initial auto selection remains hardware-first. */
-    /* A changed preference (g.reselecting) chooses afresh, hardware first. */
+    /* A changed preference chooses afresh using the startup policy. */
     bool first_hardware = !force_warp && !default_warp && (!reset || force_hardware || g.reselecting);
     if (reset && was_hardware && !first_hardware && !g.reselecting) {
         ++g.renderer_fallbacks;
@@ -1152,7 +1153,7 @@ bool restore_renderer(bool reset) {
         g.renderer_fallbacks++;
         g.renderer_status = "hardware_failed_using_warp";
         ok = create_device(D3D_DRIVER_TYPE_WARP);
-    } else if (!ok && default_warp && !reset) {
+    } else if (!ok && default_warp && (!reset || g.reselecting)) {
         g.fallback_reason = "warp_creation_failed: " + g.renderer_error;
         g.renderer_fallbacks++;
         g.renderer_status = "warp_failed_using_hardware";
@@ -1709,7 +1710,7 @@ int l_renderer(lua_State *L) {
         ImGui::GetIO().BackendRendererUserData && ImGui::GetIO().BackendPlatformUserData);
     lua_setfield(L, -2, "ready");
     lua_pushstring(L, g.renderer_preference.c_str()); lua_setfield(L, -2, "preference");
-    lua_pushstring(L, g.device && !g.warp && gg.ready ? "shader" : "baked"); lua_setfield(L, -2, "glass");
+    lua_pushstring(L, g.device && !g.warp && gg.ready && !gg.off ? "shader" : "baked"); lua_setfield(L, -2, "glass");
     lua_pushstring(L, gg.error.c_str()); lua_setfield(L, -2, "glass_error");
     lua_pushinteger(L, (lua_Integer)gg.surfaces); lua_setfield(L, -2, "glass_surfaces");
     lua_pushinteger(L, (lua_Integer)gg.copies); lua_setfield(L, -2, "glass_copies");
@@ -1748,11 +1749,12 @@ int l_renderer_preference(lua_State *L) {
         std::string want = lower(lua_tostring(L, 1));
         if (want != "auto" && want != "warp" && want != "hardware" && want != "default") return luaL_error(L, "bad renderer preference");
         bool changed = want != g.renderer_preference;
+        if (!g.reselect) g.renderer_previous_preference = g.renderer_preference;
         g.renderer_preference = want;
         char env[32] = "";
         GetEnvironmentVariableA("LUNAR_RENDERER", env, sizeof(env));
         if (changed && lua_toboolean(L, 2) && g.device && !env[0]) {
-            bool hw_now = !g.warp, hw_next = want != "warp" && want != "default";
+            bool hw_now = !g.warp, hw_next = want != "warp" && (want != "default" || GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) <= 2);
             if (hw_now != hw_next) { g.reselect = true; if (g.hwnd) PostMessageW(g.hwnd, WM_NULL, 0, 0); }
         }
     }
@@ -1792,7 +1794,16 @@ int l_frame_begin(lua_State *L) {
     if (g.reselect && !g.resetting) {
         /* Hardware acceleration changed: the device reset path, between frames */
         g.reselect = false; g.reselecting = true;
-        restore_renderer(true);
+        bool previous_warp = g.warp;
+        if (!restore_renderer(true)) {
+            std::string error = g.renderer_error;
+            g.renderer_preference = previous_warp ? "warp" : "hardware";
+            bool restored = restore_renderer(true);
+            g.renderer_preference = g.renderer_previous_preference;
+            g.renderer_requested = g.renderer_preference;
+            g.renderer_error = "preference_change_failed: " + error;
+            if (restored) g.renderer_status = "preference_not_applied";
+        }
         g.reselecting = false;
     }
     if (!renderer_ready()) return luaL_error(L, "renderer unavailable: %s", g.renderer_error.c_str());
@@ -2189,6 +2200,9 @@ int l_frame_end(lua_State *) {
         // The current draw lists can refer to SRVs from the old device. Submit
         // nothing until a fresh frame has rebuilt those references.
         PostMessageW(g.hwnd, WM_NULL, 0, 0);
+        sg.reusable = false;
+        gg.used = false; gg.fl.clear(); gg.npts = 0; gg.fl_strong = false; gg.fl_ok = false;
+        gg.pending_dl = nullptr; gg.pending_pt = -1;
         release_retired_textures();
         return 0;
     }
@@ -2253,8 +2267,9 @@ int l_frame_end(lua_State *) {
     glass_frame_done(glass, floating_ok);   /* what a later frame may reuse */
     /* a scene-only frame may present these lists again: nothing in them holds a copy of
        this frame, and no other window shows it */
-    sg.reusable = !copy && gg.fl.empty() && overlays.empty() && !g.shot.pending;
+    sg.reusable = !sg.emitted && g.retired_textures.empty() && !copy && gg.fl.empty() && overlays.empty() && !g.shot.pending;
     for (Popup *p : popups) if (p->visible) sg.reusable = false;
+    sg.replay_revision = g.texture_revision;
     sg.points = glass ? gg.npts : 0;   /* in-window copies (the transport) a scene-only frame redoes */
     glass_probe_frame();    /* LUNAR_GPU_TIMING probe only: inside its own span, out of the others */
     glass_timing_end();
@@ -2693,6 +2708,9 @@ int l_window(lua_State *L) {
         /* This frame copies its background layer; the texture is (re)made now, at the
            target's size, so the lists drawn this frame refer to the one that is filled. */
         if (!g.device || !g.frame_open || g.sc_w <= 0 || g.sc_h <= 0) return 0;
+        // Do not hand out last size's image while this frame will resize the target.
+        RECT client; GetClientRect(g.hwnd, &client);
+        if (client.right != g.sc_w || client.bottom != g.sc_h) return 0;
         if (!g.frame_tex || g.frame_w != g.sc_w || g.frame_h != g.sc_h) {
             release_frame_copy();
             D3D11_TEXTURE2D_DESC d = {};
@@ -3284,7 +3302,7 @@ LUNAR_FFI int lunar_ui_scene_present(void) {
     ImDrawData *all = ImGui::GetCurrentContext() ? ImGui::GetDrawData() : nullptr;
     RECT r = {};
     if (g.hwnd) GetClientRect(g.hwnd, &r);
-    if (g.frame_open || !sg.reusable || !sg.emitted || !g.swap || !g.rtv || !g.ctx || g.resetting || !all || !all->Valid
+    if (g.texture_revision != sg.replay_revision || g.frame_open || !sg.reusable || !sg.emitted || !g.swap || !g.rtv || !g.ctx || g.resetting || !all || !all->Valid
         || IsIconic(g.hwnd) || r.right != g.sc_w || r.bottom != g.sc_h) {
         sg.refusals++;
         return 0;

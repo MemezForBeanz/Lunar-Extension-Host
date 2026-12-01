@@ -270,18 +270,23 @@ The rule Lunar follows, and a theme with a background should too:
   are a veil of glass (`glass = "veil"`): the scene blurred, refracted at the edge, under the
   panel's tint (`glassVeilAlpha`), the result's luminance bounded (dark at most 0.0622,
   light at least 0.62) so text on it keeps its contrast whatever the scene shows. Only the
-  sheet is a veil (one glass pass); page surfaces inside it show it (`content`). The lens
-  runs on the sheet's rim band only; its body is a plain fill over the floor that composes
-  to the same tint, with the bounded shader body only over `Background.hot` rects (art
-  whose brightest pixel could pass the bound: give `hot = k`, the part of its box round its
-  centre where it is that bright). Star fields behind the sheet must stay inside the bound
-  by their opacity (Lunar: 0.50). `glassVeilRim` draws a 1 px rim that parts the sheet
-  from the frame. Children
+  sheet is a veil (one glass pass); page surfaces inside it show it (`content`). A
+  clear veil (`glassVeilClear`, Lunar's) runs the lens on the sheet's rim band only: its
+  body is a plain fill over the floor that composes to the same tint, with the bounded
+  shader body only over `Background.hot` rects (art whose brightest pixel could pass the
+  bound: give `hot = k`, the part of its box round its centre where it is that bright).
+  That holds while such a fill exists (the frame's tint is less opaque than the veil, no
+  mode switch's sky is lagging, and the fill's colour is in range) and the sheet is more
+  than 64 px wide and tall; otherwise, and always for a frosted veil, the shader runs over
+  the whole sheet. Star fields behind the sheet must stay inside the bound by their
+  opacity (Lunar: 0.50). `glassVeilRim` draws a 1 px rim that parts the sheet from the
+  frame. Children
   painting the panel's own colour draw nothing, so tab strips, settings panels and page
   bodies show the veil.
 * **Dense, important content stays opaque.** Lists, tables, grids, row lists, editors,
-  the terminal, cards holding a form, and every dialog and floating surface's text well
-  sit on an opaque fill (`glassContentWell`, default `layer01`).
+  the terminal and cards holding a form sit on an opaque fill (`glassContentWell`,
+  default `layer01`). Every dialog and floating surface's text well is opaque too, in its
+  own colour (`glassTextWell`, default `layer03`).
 * Off the GPU path (WARP, hardware acceleration off) the veil is the opaque card.
 
 ## Disabled labels

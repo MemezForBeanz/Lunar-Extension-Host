@@ -47,6 +47,12 @@ function M.renderer_for(value) return value == false and "warp" or "auto" end
 --- Tell the ImGui host which renderer `value` asks for; with `apply`, a live device is
 -- re-made at the next frame (the device reset path) if that changes it. No-op elsewhere.
 -- @treturn boolean whether a host took it
+--- Can the host choose its renderer? The D3D11 host can; the SDL host has one renderer.
+function M.renderer_supported()
+	local ok, api = pcall(require, "lunarimgui")
+	return ok and type(api) == "table" and api.renderer_preference ~= nil
+end
+
 function M.apply_renderer(value, apply)
 	local ok, api = pcall(require, "lunarimgui")
 	if not (ok and type(api) == "table" and api.renderer_preference) then return false end
@@ -67,7 +73,9 @@ function M.register(opts)
 	local Glass = require("core.ui.Glass")
 	Glass.setEnabled(rawget(iup, "_IMGUI") and settings:get("glass_effects") ~= false)
 	local imgui = rawget(iup, "_IMGUI") and true or false
-	if imgui then M.apply_renderer(settings:get("hardware_acceleration"), false) end
+	-- only where the host can choose: elsewhere the row would show a choice it never applies
+	local renderer = imgui and M.renderer_supported()
+	if renderer then M.apply_renderer(settings:get("hardware_acceleration"), false) end
 
 	local function manage(widget, key)
 		if settings:isLocked(key) then
@@ -200,14 +208,18 @@ function M.register(opts)
 		{ label = "Motion speed", description = "Scale animation duration.", widget = speed },
 		{ label = "Tab transition", description = "Choose how pages change.", widget = transition_dd.widget },
 	}
-	if imgui then
+	if renderer then
 		-- On: the graphics card (live Liquid Glass), the software renderer if it cannot
 		-- start. Off: the software renderer (WARP), with the baked glass. Applies at once.
 		local hw = iup.flattoggle({ TITLE = "", THEMEROLE = "flattoggle",
 			VALUE = settings:get("hardware_acceleration") ~= false and "ON" or "OFF" })
 		function hw:valuechanged_cb()
 			local on = iup.GetAttribute(hw, "VALUE") == "ON"
-			if set_and_save("hardware_acceleration", on) then M.apply_renderer(on, true) end
+			if set_and_save("hardware_acceleration", on) and not M.apply_renderer(on, true) then
+				-- the host refused it: show and keep what it still runs
+				set_and_save("hardware_acceleration", not on)
+				iup.SetAttribute(hw, "VALUE", on and "OFF" or "ON")
+			end
 			return iup.DEFAULT
 		end
 		advanced[#advanced + 1] = { label = "Hardware acceleration",

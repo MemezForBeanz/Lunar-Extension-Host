@@ -137,6 +137,12 @@ local function flat_pixels(p)
 	return px:rep(4), 2, 2
 end
 
+-- The veil's alpha: the palette's, else 0.84 dark and 0.80 light. The shader band and the
+-- plain-fill body (veil_body) both use it, so the two compose to the same colour.
+local function veil_alpha(p)
+	return p.glassVeilAlpha or (p.glassDark and 0.84 or 0.80)
+end
+
 -- Colours resolved once per palette, not per surface per frame.
 local function looks(p)
 	local dark = p.glassDark
@@ -176,7 +182,7 @@ local function looks(p)
 		live = Color.alpha(col(p.glassChromeTint, p.layer01), dark and M.LENS.live.tint or M.LIGHT_ART.tint),
 		-- the sheet over a reactive background: its own colour over the blurred scene, the
 		-- result bounded like frosted glass so its text keeps 4.5:1 over any frame of it
-		veil = Color.alpha(col(p.glassVeilTint, p.layer02), p.glassVeilAlpha or (dark and 0.84 or 0.80)),
+		veil = Color.alpha(col(p.glassVeilTint, p.layer02), veil_alpha(p)),
 		veil_max = dark and (p.glassVeilLumMax or 0.0622) or 1,
 		veil_min = dark and 0 or (p.glassVeilLumMin or 0.62),
 		art = dark and M._ART_STEPS or M._LIGHT_ART_STEPS,
@@ -186,13 +192,23 @@ end
 -- The other mode's backdrop is loaded PREWARM s after this one, in an idle frame, so the
 -- first light/dark switch decodes and uploads nothing (it cost that switch 20-30 ms).
 M.PREWARM = 1.5
+-- A palette's optics, by palette: two palettes may share a backdrop (and its textures,
+-- keyed above by image) yet tint it differently. Call after textures(), which makes the cache.
+local function look_of(p)
+	local t = cache.looks
+	if not t then t = setmetatable({}, { __mode = "k" }); cache.looks = t end
+	local l = t[p]
+	if not l then l = looks(p); t[p] = l end
+	return l
+end
+
 local function textures(dc, p, quiet)
 	local B = dc.B
 	if not cache or cache.B ~= B then release(); cache = { B = B, by_key = {} } end
 	local key = p.glassBackdrop or ("flat:" .. tostring(p.bg))
 	local c = cache.by_key[key]
 	if not c then
-		c = { looks = looks(p) }
+		c = {}
 		cache.by_key[key] = c
 		if not quiet and cache.prewarm == nil then
 			local R = package.loaded["core.imgui.Runtime"]
@@ -405,12 +421,18 @@ local function underneath(dc, x, y, w, h, r)
 	end
 end
 
--- Glass surfaces drawn this frame (absolute rects, flat), for wantsPointer.
-local lit, lit_n, pointer_near = {}, 0, false
+-- Glass surfaces drawn this frame (absolute rects, flat), for wantsPointer; `lit_frame`,
+-- the runtime frame that drew them (a later frame that draws no lit glass leaves them stale).
+local lit, lit_n, pointer_near, lit_frame = {}, 0, false, nil
+local function frame_no()
+	local R = package.loaded["core.imgui.Runtime"]
+	return R and R.frameNo and R.frameNo()
+end
 local function lit_begin(dc)
 	if dc.glass_frame then return end
 	dc.glass_frame = true
 	lit_n = 0
+	lit_frame = frame_no()
 end
 
 local BASE_ANGLE = math.atan2(-1, -1)   -- the light, from the upper left
@@ -458,6 +480,11 @@ end
 function M.wantsPointer(x, y, inside)
 	if not motion_on() then return false end
 	local near, range = false, M.LIGHT.range
+	-- The runtime routes the pointer at the start of a frame, before it paints, so the bounds
+	-- are current when the last frame drew them; from an earlier one, the last lit surface
+	-- has since closed and they no longer ask for redraws.
+	local now = frame_no()
+	if lit_frame and now and lit_frame < now - 1 then lit_n, lit_frame = 0, nil end
 	if inside then
 		for i = 1, lit_n, 4 do
 			if x >= lit[i] - range and x <= lit[i + 2] + range and y >= lit[i + 1] - range and y <= lit[i + 3] + range then
@@ -517,7 +544,7 @@ end
 -- body then); `hot`, where the clamped shader body is still needed.
 local function veil_body(Background, p, look)
 	if Background.lag() > 0 then return nil end
-	local a, f = p.glassVeilAlpha or 0.8, Background.frameAlpha(p)
+	local a, f = veil_alpha(p), Background.frameAlpha(p)
 	if f >= a then return nil end
 	local V = { Color.unpack(Color.parse(p.glassVeilTint or p.layer02)) }
 	local Ft = { Color.unpack(Color.parse(p.glassFrameTint or p.bg)) }
@@ -556,8 +583,8 @@ function M.paint(dc, x, y, w, h, kind, p, radius, el, lip, lift, state, style)
 		local Background = require("core.ui.Background")
 		local sharp, blur, ku, kv = Background.textures(dc.B)
 		if not (enabled and p.glass and gpu(dc) and sharp) then kind = "card" else
-			local c = textures(dc, p)
-			local look = c.looks
+			textures(dc, p)   -- the cache look_of reads
+			local look = look_of(p)
 			local r = radius or p.radiusSheet or 14
 			local ax, ay = x + dc.ox, y + dc.oy
 			local lens = M.LENS.veil
@@ -598,7 +625,7 @@ function M.paint(dc, x, y, w, h, kind, p, radius, el, lip, lift, state, style)
 		local r = radius or p.radiusSheet or 14
 		dc:fill(x, y, w, h, p.layer02, fine_shapes[r])
 		local c = enabled and p.glass and textures(dc, p)
-		dc:rect(x, y, w, h, c and c.looks.card_rim or (p.glassDark and "255 255 255 15" or "0 0 0 15"), fine_shapes[r])
+		dc:rect(x, y, w, h, c and look_of(p).card_rim or (p.glassDark and "255 255 255 15" or "0 0 0 15"), fine_shapes[r])
 		return
 	end
 	local floating = kind == "floating"
@@ -631,7 +658,7 @@ function M.paint(dc, x, y, w, h, kind, p, radius, el, lip, lift, state, style)
 		end
 		sample(dc, c, tex, x, y, w, h, 0, false); return
 	end
-	local look = c.looks
+	local look = look_of(p)
 	local live = gpu(dc)
 	if floating then
 		-- A text-free lip that shows what is underneath (bent at the bevel, softened

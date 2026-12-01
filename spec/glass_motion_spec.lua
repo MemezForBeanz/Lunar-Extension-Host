@@ -1,20 +1,23 @@
 -- Liquid Glass motion: floating menus open with a 150 ms fade and 4 px lift, buttons ease
 -- their hover over 110 ms; both are instant without motion, and nothing runs at rest.
 describe("glass motion", function()
-	local saved = {}
+	-- core.ui.Glass binds ThemeReactor when it first loads, so the specs stub the real
+	-- module's fields (seen by Glass and flatbutton alike) rather than swap the module, and
+	-- put the runtime back exactly, absent included.
+	local Reactor = require("core.ui.ThemeReactor")
+	local saved
 	local clock, animated, enabled
 	local palette = { glass = true }
 	before_each(function()
 		clock, animated, enabled = 0, 0, true
-		for _, name in ipairs({ "core.imgui.Runtime", "core.ui.ThemeReactor" }) do saved[name] = package.loaded[name] end
+		saved = { runtime = package.loaded["core.imgui.Runtime"], palette = Reactor.palette, themeManager = Reactor.themeManager }
 		package.loaded["core.imgui.Runtime"] = { now = function() return clock end, animate = function() animated = animated + 1 end }
-		package.loaded["core.ui.ThemeReactor"] = {
-			palette = function() return palette end,
-			themeManager = function() return { _motion = { enabled = function() return enabled end, _scale = 1 } } end,
-		}
+		Reactor.palette = function() return palette end
+		Reactor.themeManager = function() return { _motion = { enabled = function() return enabled end, _scale = 1 } } end
 	end)
 	after_each(function()
-		for name, value in pairs(saved) do package.loaded[name] = value end
+		package.loaded["core.imgui.Runtime"] = saved.runtime
+		Reactor.palette, Reactor.themeManager = saved.palette, saved.themeManager
 	end)
 
 	it("fades a menu in over 150 ms and then stops asking for frames", function()

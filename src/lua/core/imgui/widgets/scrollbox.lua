@@ -96,7 +96,8 @@ local function set_pos(e, st, x, y)
 		end
 	elseif child then
 		local cs = Element.state(child)
-		if cs then cs.x, cs.y = st.x - st.data.posx, st.y - st.data.posy end
+		-- less the space YIELD gave up (layout), so a later SCROLLTO keeps the child's end in view
+		if cs then cs.x, cs.y = st.x - st.data.posx, st.y - st.data.posy - (st.data.yielded or 0) end
 	end
 	Element.hooks.invalidate(e, "paint", "POS")
 	local cb = Element.call(e, "SCROLL_CB", 0, st.data.posx, st.data.posy)
@@ -223,8 +224,10 @@ local function scroll_place_for(native)
 		-- The fork's YIELD (px): space at the top of the child it may give up instead of
 		-- scrolling, so a list that overruns only by its own leading space shows no bar.
 		local yield = tonumber(own(e, "YIELD")) or 0
+		d.yielded = 0
 		if yield > 0 and d.ymax > st.h and d.ymax - st.h <= yield then
-			oy = (oy or 0) - (d.ymax - st.h)
+			d.yielded = d.ymax - st.h
+			oy = (oy or 0) - d.yielded
 			d.ymax = st.h
 		end
 		if d.ymax <= st.h then

@@ -665,7 +665,8 @@ void glass_hash_sets(const ImDrawList *bg, std::vector<GlassGpu::HashSet> &sets)
         }
         if (!live) continue;
         const ImDrawIdx *idx = bg->IdxBuffer.Data + cmd.IdxOffset;
-        ImTextureID tid = cmd.GetTexID();
+        // Planning precedes atlas upload: hash the logical reference without resolving it.
+        ImTextureID tid = cmd.TexRef._TexData ? (ImTextureID)(intptr_t)cmd.TexRef._TexData : cmd.TexRef._TexID;
         for (unsigned i = 0; i + 2 < cmd.ElemCount; i += 3) {
             unsigned a = cmd.VtxOffset + idx[i], b = cmd.VtxOffset + idx[i + 1], c = cmd.VtxOffset + idx[i + 2];
             if (a >= nv || b >= nv || c >= nv) continue;
@@ -903,6 +904,7 @@ const GlassCmd *glass_cmd(const ImDrawList *dl, const ImDrawCmd *cmd) {
         d = (const GlassCmd*)(dl->_CallbacksDataBuf.Data + cmd->UserCallbackDataOffset);
     return d;
 }
+void scene_chrome_bounds(int kind, int tex, float ku, float kv, float &bx, float &by);
 void glass_cb_bind(const ImDrawList *dl, const ImDrawCmd *cmd) {
     const GlassCmd *d = glass_cmd(dl, cmd);
     if (!d || !gg.ready) return;
@@ -927,6 +929,7 @@ void glass_cb_bind(const ImDrawList *dl, const ImDrawCmd *cmd) {
     /* the blur's last written texel centre, in px: ceil(extent / 4) - 0.5 texels */
     float bx = d->kind == GLASS_CHROME ? 1e7f : (((gg.vw + 3) >> 2) - 0.5f) * 4.0f;
     float by = d->kind == GLASS_CHROME ? 1e7f : (((gg.vh + 3) >> 2) - 0.5f) * 4.0f;
+    scene_chrome_bounds(d->kind, d->floor_blur, ku, kv, bx, by);
     glass_stamp(1);
     float cb[44] = {
         d->rect[0], d->rect[1], d->rect[2], d->rect[3],

@@ -358,13 +358,20 @@ end
 -- An svg layer's (or a video's poster's) texture for art `src`: its box `width` x `height`
 -- (or `size`) px, rasterized at `raster` times that (above 1 for a layer scaled up, below
 -- for soft glows that need no detail).
+-- Its cache key, made once per layer and art: the art is inline SVG (tens of KB for a
+-- nebula), and a key concatenated per draw made megabytes of garbage a second at 24 fps.
+local tex_keys = setmetatable({}, { __mode = "k" })   -- layer -> { [src] = key }
 local function layer_texture(B, layer, src)
 	local def = layer.def
 	if not src then return nil end
 	local bw = def.width or def.size or 64
 	local bh = def.height or def.size or bw
 	local rs = def.raster or 1
-	return texture(B, src .. "|" .. bw .. "x" .. bh .. "@" .. rs, function()
+	local keys = tex_keys[layer]
+	if not keys then keys = {}; tex_keys[layer] = keys end
+	local key = keys[src]
+	if not key then key = src .. "|" .. bw .. "x" .. bh .. "@" .. rs; keys[src] = key end
+	return texture(B, key, function()
 		return M._svg_pixels(src, max(1, floor(bw * rs + 0.5)), max(1, floor(bh * rs + 0.5)))
 	end), bw, bh
 end

@@ -131,11 +131,12 @@ Classes.define({
 		end,
 		PLACEMENT = function(el, st, value)
 			if is_main(el) and backend() and backend().alive() then
+				-- maximize and minimize leave the window's fullscreen flag as it is (focus
+				-- brings a minimized fullscreen window back fullscreen); restore clears it
 				if value == "MAXIMIZED" then backend().window("maximize")
 				elseif value == "MINIMIZED" then backend().window("minimize")
-				elseif value == "FULL" then backend().window("fullscreen", true)
-				else backend().window("restore") end
-				fullscreen_signal(value == "FULL")
+				elseif value == "FULL" then backend().window("fullscreen", true); fullscreen_signal(true)
+				else backend().window("restore"); fullscreen_signal(false) end
 			end
 		end,
 		FULLSCREEN = function(el, st, value)

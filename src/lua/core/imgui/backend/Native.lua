@@ -316,7 +316,7 @@ int lunar_ui_scene_valid(void);
 int lunar_ui_scene_present(void);
 int lunar_ui_image_quad(ImDrawList *dl, int tex, float x1, float y1, float x2, float y2,
 	float x3, float y3, float x4, float y4, uint32_t col);
-]]) and pcall(function() return C.lunar_ui_scene_begin, C.lunar_ui_scene_present, C.lunar_ui_image_quad end) then
+]]) and pcall(function() return C.lunar_ui_scene_begin, C.lunar_ui_scene_present end) then
 	B.SCENE_SHARP, B.SCENE_BLUR = -8, -9
 	local size_out2 = ffi.new("float[2]")
 	local saved
@@ -334,6 +334,9 @@ int lunar_ui_image_quad(ImDrawList *dl, int tex, float x1, float y1, float x2, f
 	end
 	function B.scene_valid() return C.lunar_ui_scene_valid() ~= 0 end
 	function B.scene_present() return C.lunar_ui_scene_present() ~= 0 end
+end
+-- Direct-draw backends can turn sprites without providing scene targets.
+if pcall(function() return C.lunar_ui_image_quad end) then
 	function B.image_quad(tex, x1, y1, x2, y2, x3, y3, x4, y4, col)
 		C.lunar_ui_image_quad(dl, tex, x1, y1, x2, y2, x3, y3, x4, y4, col or 0xFFFFFFFF)
 	end

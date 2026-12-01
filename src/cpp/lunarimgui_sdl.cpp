@@ -322,7 +322,11 @@ void render(Window *w) {
     auto append=[&](ImDrawList *dl){if(!dl)return;dl->_PopUnusedDrawCmd();for(auto &cmd:dl->CmdBuffer){cmd.ClipRect.x=std::max(cmd.ClipRect.x,(float)w->x);cmd.ClipRect.y=std::max(cmd.ClipRect.y,(float)w->y);cmd.ClipRect.z=std::min(cmd.ClipRect.z,(float)(w->x+w->w));cmd.ClipRect.w=std::min(cmd.ClipRect.w,(float)(w->y+w->h));}if(dl->CmdBuffer.Size){dd.CmdLists.push_back(dl);dd.TotalVtxCount+=dl->VtxBuffer.Size;dd.TotalIdxCount+=dl->IdxBuffer.Size;}};
     /* under a glass dialog: the main lists as they are (the viewport clips them), unclamped,
        since the main window has already been rendered from the same lists */
-    if(w->id!=0&&w->underlay)for(auto dl:ImGui::GetDrawData()->CmdLists)if(dl->CmdBuffer.Size){dd.CmdLists.push_back(dl);dd.TotalVtxCount+=dl->VtxBuffer.Size;dd.TotalIdxCount+=dl->IdxBuffer.Size;}
+    if(w->id!=0&&w->underlay){
+        auto borrow=[&](ImDrawList *dl){if(dl&&dl->CmdBuffer.Size){dd.CmdLists.push_back(dl);dd.TotalVtxCount+=dl->VtxBuffer.Size;dd.TotalIdxCount+=dl->IdxBuffer.Size;}};
+        borrow(g.main.lists[0]);
+        for(auto dl:ImGui::GetDrawData()->CmdLists)borrow(dl);
+    }
     append(w->lists[0]);
     if(w->id==0)for(auto dl:ImGui::GetDrawData()->CmdLists)append(dl);
     append(w->lists[1]);
@@ -577,3 +581,5 @@ extern "C" int luaopen_lunarimgui(lua_State *L){
         {"renderer",l_renderer},{"screenshot",l_screenshot},{nullptr,nullptr}};
     luaL_newlib(L,api);lua_pushboolean(L,true);lua_setfield(L,-2,"overlay_windows");return 1;
 }
+
+LUNAR_FFI int lunar_ui_image_quad(ImDrawList *d,int id,float x1,float y1,float x2,float y2,float x3,float y3,float x4,float y4,uint32_t color){auto t=g.textures.find(id);if(!d||t==g.textures.end())return 0;d->AddImageQuad((ImTextureID)t->second.gl,{x1,y1},{x2,y2},{x3,y3},{x4,y4},{0,0},{1,0},{1,1},{0,1},color);return 1;}

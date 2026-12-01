@@ -19,6 +19,14 @@ end
 
 describe("Lunar glass",function()
     local real_load, loads
+    -- stub(t,k,v): t[k]=v until after_each puts the original back, so a failing
+    -- assertion cannot leave a fake clock, motion director or palette to later specs
+    local undo={}
+    local function stub(t,k,v)
+        local had=rawget(t,k)
+        table.insert(undo,function() rawset(t,k,had) end)
+        rawset(t,k,v)
+    end
     before_each(function()
         real_load=Glass._load_png
         loads={}
@@ -28,7 +36,11 @@ describe("Lunar glass",function()
             return string.rep(string.char(40,44,50,255),16*9),16,9
         end
     end)
-    after_each(function() Glass._load_png=real_load; Glass.setEnabled(true); Glass.clear() end)
+    after_each(function()
+        for i=#undo,1,-1 do undo[i]() end
+        undo={}
+        Glass._load_png=real_load; Glass.setEnabled(true); Glass.clear()
+    end)
 
     for _,name in ipairs({"LunarDarkTheme","LunarLightTheme"}) do
         it(name.." meets text, state and composited-glass contrast",function()
@@ -86,6 +98,23 @@ describe("Lunar glass",function()
         local count=0; for _ in pairs(B.textures) do count=count+1 end
         assert.equal(5,count)
         Glass.clear(); assert.is_nil(next(B.textures))
+    end)
+
+    it("keeps each palette's optics when two palettes share a backdrop",function()
+        local B=Null.new(); local dc=Draw.new(B)
+        local p1=palette("LunarDarkTheme")
+        local p2={}; for k,v in pairs(p1) do p2[k]=v end
+        p2.glassCardRim="255 0 0 40"
+        B.frame_begin(); dc:begin(800,600)
+        Glass.paint(dc,10,10,200,100,"card",p1,14)
+        Glass.paint(dc,10,10,200,100,"card",p2,14)
+        B.frame_end()
+        local rims={}
+        for _,call in ipairs(B.lastFrame()) do if call[1]=="rect" then rims[#rims+1]=call[6] end end
+        assert.equal(2,#rims)
+        local C=require("core.imgui.Color")
+        assert.not_equal(rims[1],rims[2])
+        assert.equal(C.parse("255 0 0 40"),rims[2])
     end)
 
     it("draws a chrome surface in one sample, one tint and one rim",function()
@@ -147,10 +176,9 @@ describe("Lunar glass",function()
 
     it("eases the rim's hover lift over 110 ms and only while it moves",function()
         local R={t=0,animated=0}
-        package.loaded["core.imgui.Runtime"],R.real=setmetatable({now=function() return R.t end,animate=function() R.animated=R.animated+1 end},{}),package.loaded["core.imgui.Runtime"]
+        stub(package.loaded,"core.imgui.Runtime",{now=function() return R.t end,animate=function() R.animated=R.animated+1 end})
         local Reactor=require("core.ui.ThemeReactor")
-        local tm=Reactor.themeManager
-        Reactor.themeManager=function() return {_motion={enabled=function() return true end,_scale=1}} end
+        stub(Reactor,"themeManager",function() return {_motion={enabled=function() return true end,_scale=1}} end)
         local st={}
         assert.equal(0,Glass.ease(st,false))
         assert.near(0,Glass.ease(st,true),1e-9)
@@ -158,8 +186,6 @@ describe("Lunar glass",function()
         R.t=0.2; local n=R.animated; assert.equal(1,Glass.ease(st,true)); assert.equal(n,R.animated)
         Reactor.themeManager=function() return {_motion={enabled=function() return false end}} end
         assert.equal(0,Glass.ease(st,false))
-        Reactor.themeManager=tm
-        package.loaded["core.imgui.Runtime"]=R.real
     end)
 
     it("lifts the rim's highlight by ten points at full hover",function()
@@ -178,13 +204,11 @@ describe("Lunar glass",function()
 
     it("splits the rail into a cap round its entries and one round its foot",function()
         local tabs=require("core.imgui.widgets.flattabs")
-        local real=tabs.extraRects
-        tabs.extraRects=function() return {{0,56,48,32},{0,1000,48,32}} end
+        stub(tabs,"extraRects",function() return {{0,56,48,32},{0,1000,48,32}} end)
         local B=Null.new(); local dc=Draw.new(B)
         B.frame_begin(); dc:begin(1920,1080)
         Glass.paint(dc,0,40,48,1000,"caps",palette("LunarDarkTheme"),14,{})
         B.frame_end()
-        tabs.extraRects=real
         local samples={}
         for _,call in ipairs(B.lastFrame()) do if call[1]=="image_rounded_uv" then samples[#samples+1]=call end end
         assert.equal(2,#samples)
@@ -269,7 +293,15 @@ describe("Lunar glass",function()
             if call[1]=="image_nine" then seen.nine=call end
         end
         assert.equal(15,seen.rim[2]); assert.equal(17,seen.rim[3])
-        assert.is_true(seen.nine[3]<10)
+        -- the shadow: moved by exactly (5, 7), at half its recorded opacity
+        local rec
+        for _,cmd in ipairs(list) do if cmd[1]=="image_nine" then rec=cmd; break end end
+        assert.is_truthy(rec)
+        for i=3,6 do assert.equal(rec[i]+(i%2==1 and 5 or 7),seen.nine[i]) end
+        local C=require("core.imgui.Color")
+        local _,_,_,ra=C.unpack(rec[11]); local _,_,_,pa=C.unpack(seen.nine[11])
+        assert.is_true(ra>0)
+        assert.near(ra*0.5,pa,1)
     end)
 
     it("passes image subrectangles through the Null backend",function()
@@ -331,8 +363,7 @@ describe("Lunar glass",function()
     it("insets the sheet wide and narrow beside the rail, whatever the rail's width",function()
         local Frame=require("core.ui.WorkspaceFrame")
         local Reactor=require("core.ui.ThemeReactor")
-        local real=Reactor.palette
-        Reactor.palette=function() return palette("LunarDarkTheme") end
+        stub(Reactor,"palette",function() return palette("LunarDarkTheme") end)
         local iup={_IMGUI=true}
         Frame.setWidth(1920)
         local m=Frame.metrics(iup)
@@ -344,7 +375,6 @@ describe("Lunar glass",function()
         Frame.setWidth(1920)
         Reactor.palette=function() return palette("CarbonWhiteTheme") end
         assert.same({band=12,left=0,top=0,right=0,bottom=0},Frame.metrics(iup))
-        Reactor.palette=real
     end)
 
     describe("on a hardware device",function()
@@ -369,13 +399,12 @@ describe("Lunar glass",function()
             local B=Null.new({scene=true}); B.glass_ready=function() return true end
             local dc=Draw.new(B); local p=palette(name)
             local Reactor=require("core.ui.ThemeReactor")
-            local realp=Reactor.palette; Reactor.palette=function() return p end
+            stub(Reactor,"palette",function() return p end)
             Scene.clear()
             frame(B,dc,1920,1080,function()
                 Glass.paint(dc,0,0,1920,1080,"floor",p)
                 Glass.paint(dc,186,46,1724,1004,"veil",p,14)
             end)
-            Reactor.palette=realp
             local glass=calls(B,"glass")
             -- four band strips plus the bounded body over the moon and the galaxy's core
             assert.is_true(#glass>=4 and #glass<=8,name.." "..#glass)
@@ -538,14 +567,12 @@ describe("Lunar glass",function()
 
         it("turns the light toward a nearby pointer, eased, and keeps it fixed with reduced motion",function()
             local R=package.loaded["core.imgui.Runtime"]
-            local saved=R and {R.pointer,R.now,R.animate}
-            R=R or {}; package.loaded["core.imgui.Runtime"]=R
+            if not R then R={}; stub(package.loaded,"core.imgui.Runtime",R) end
             local now,px,py=0,700,150
-            R.pointer=function() return px,py,true end; R.now=function() return now end; R.animate=function() end
+            stub(R,"pointer",function() return px,py,true end); stub(R,"now",function() return now end); stub(R,"animate",function() end)
             local Reactor=require("core.ui.ThemeReactor")
-            local real=Reactor.themeManager
             local enabled=true
-            Reactor.themeManager=function() return {_motion={enabled=function() return enabled end,_scale=1}} end
+            stub(Reactor,"themeManager",function() return {_motion={enabled=function() return enabled end,_scale=1}} end)
             local state={}
             local dc={}
             assert.equal(0,Glass.light(dc,state,100,100,400,100))         -- far: at rest
@@ -553,11 +580,27 @@ describe("Lunar glass",function()
             assert.equal(0,Glass.light(dc,state,100,100,400,100))         -- starts easing
             now=1.2
             assert.near(math.rad(20),Glass.light(dc,state,100,100,400,100),1e-9)   -- capped at 20 degrees
-            assert.is_true(Glass.wantsPointer(520,150,true)); assert.is_false(Glass.wantsPointer(900,900,true) and Glass.wantsPointer(900,900,true))
+            assert.is_true(Glass.wantsPointer(520,150,true))
+            assert.is_true(Glass.wantsPointer(900,900,true))    -- just left: one last redraw to settle the light
+            assert.is_false(Glass.wantsPointer(900,900,true))   -- then none
             enabled=false
             assert.equal(0,Glass.light(dc,{},100,100,400,100))
-            Reactor.themeManager=real
-            if saved then R.pointer,R.now,R.animate=saved[1],saved[2],saved[3] else package.loaded["core.imgui.Runtime"]=nil end
+        end)
+
+        it("stops asking for pointer redraws once no frame draws lit glass",function()
+            local R=package.loaded["core.imgui.Runtime"]
+            if not R then R={}; stub(package.loaded,"core.imgui.Runtime",R) end
+            local fno=10
+            stub(R,"frameNo",function() return fno end)
+            stub(R,"pointer",function() return 520,150,true end); stub(R,"now",function() return 0 end); stub(R,"animate",function() end)
+            local Reactor=require("core.ui.ThemeReactor")
+            stub(Reactor,"themeManager",function() return {_motion={enabled=function() return true end,_scale=1}} end)
+            Glass.light({},{},100,100,400,100)                 -- frame 10 paints a lit popup
+            fno=11                                             -- frame 11 routes the pointer first
+            assert.is_true(Glass.wantsPointer(520,150,true))
+            fno=12                                             -- frame 11 painted no lit glass
+            Glass.wantsPointer(520,150,true)                   -- at most one settling redraw
+            assert.is_false(Glass.wantsPointer(520,150,true))
         end)
 
         it("keeps the search field one rounded pill: no square of the strip's colour behind it",function()
