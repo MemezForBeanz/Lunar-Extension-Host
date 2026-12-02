@@ -182,6 +182,9 @@ function Catalog:_work_for(library_id, parsed, loose)
 	return self:_episodeUnder(show, parsed.season, parsed.episode)
 end
 
+-- Columns a person can set by hand (metadata_local_fields), besides the title and tags.
+local LOCAL_COLUMNS = { year = true, overview = true, rating = true, content_rating = true, studio = true }
+
 -- Reclassification retains user state even when an old, fragmented hierarchy is
 -- replaced. Provider facts transfer only between equally named series; a bad
 -- match on a release-folder name must not poison the newly identified show.
@@ -201,6 +204,25 @@ function Catalog:_carryWorkData(from, to, facts)
 	self:_rows([[UPDATE works SET added_at = MIN(added_at, (SELECT added_at FROM works WHERE id = ?))
 		WHERE id = ?]], from, to)
 	if not facts then return end
+	-- A value someone set by hand travels with its flag. When both works have one for the
+	-- same field, the surviving work's own value stays.
+	for _, row in ipairs(self:_rows([[SELECT field FROM metadata_local_fields WHERE work_id = ?
+		AND field NOT IN (SELECT field FROM metadata_local_fields WHERE work_id = ?)]], from, to)) do
+		local field = row.field
+		if field == 'genres' or field == 'people' then
+			local kind = field == 'genres' and 'genre' or 'person'
+			self:_rows("DELETE FROM work_tags WHERE work_id = ? AND kind = ?", to, kind)
+			self:_rows([[INSERT OR IGNORE INTO work_tags (work_id, kind, value)
+				SELECT ?, kind, value FROM work_tags WHERE work_id = ? AND kind = ?]], to, from, kind)
+		elseif field == 'title' then
+			local source = self:_one("SELECT title FROM works WHERE id = ?", from)
+			if source and source.title then
+				self:_rows("UPDATE works SET title = ?, sort_key = ? WHERE id = ?", source.title, naming.sortKey(source.title), to)
+			end
+		elseif LOCAL_COLUMNS[field] then
+			self:_rows('UPDATE works SET ' .. field .. ' = (SELECT ' .. field .. ' FROM works WHERE id = ?) WHERE id = ?', from, to)
+		end
+	end
 	for _, field in ipairs({'year', 'overview', 'rating', 'content_rating', 'studio', 'poster_url', 'backdrop_url'}) do
 		self:_rows('UPDATE works SET ' .. field .. ' = COALESCE(' .. field .. ', (SELECT ' .. field .. ' FROM works WHERE id = ?)) WHERE id = ?', from, to)
 	end

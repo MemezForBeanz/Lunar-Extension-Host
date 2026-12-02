@@ -86,7 +86,8 @@ end
 -- @tparam table detail the server's answer for this item
 function M.expandCopies(item, detail)
 	local files = M.fileCopies(detail)
-	if #files < 2 then return end
+	-- One available copy still names its file, so an offline file is never picked instead.
+	if #files == 0 then return end
 	local out = {}
 	for _, entry in ipairs(item.copy_list or { { item = item } }) do
 		if (entry.item or item) == item and entry.file_id == nil then

@@ -99,6 +99,9 @@ function MonitorFit:suspend(on)
 	local iup, dlg = self._iup, self._dialog
 	if on then
 		self._suspended = true
+		-- Kept for platforms where refit never applies a rectangle (no Win32 monitor query).
+		local ok, before = pcall(iup.GetAttribute, dlg, "MAXSIZE")
+		self._ceiling = ok and before or nil
 		pcall(iup.SetAttribute, dlg, "MAXSIZE", "65535x65535")
 	else
 		self._suspended = nil
@@ -108,7 +111,10 @@ function MonitorFit:suspend(on)
 			local fit = desktop.windowFit(rect)
 			pcall(iup.SetAttribute, dlg, "MAXSIZE", fit.maxsize)
 			self.applied = rect
+		else
+			pcall(iup.SetAttribute, dlg, "MAXSIZE", self._ceiling)
 		end
+		self._ceiling = nil
 		self:refit()
 	end
 end

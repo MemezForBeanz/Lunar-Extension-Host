@@ -102,7 +102,7 @@ function D:_extract(job)
  if not executable then return self:_resolved(job,nil,'Video extractor is being prepared, or is unavailable. Check server runtime status.') end
  local process,why=self.spawn({executable,'--ignore-config','--no-warnings','--no-progress','--skip-download',
   '--dump-single-json','--no-playlist','--socket-timeout','20','--retries','1','--extractor-retries','1',
-  '-f','best[vcodec!=none][acodec!=none]/best','--',job.request.url})
+  '-f','best[vcodec!=none][acodec!=none]/best','--',table.remove(job.candidates,1)})
  if not process then return self:_resolved(job,nil,tostring(why)) end
  self.extracting={job=job,process=process,started=self.now(),output={},bytes=0,error={}}
 end
@@ -114,6 +114,14 @@ function D:_next_server(job)
  job.request={url=address}
  self.queue[#self.queue+1]=job
  return true
+end
+-- Pages that answered without a stream wait for the extractor until every server has been
+-- tried; with none left, the job fails with `problem`.
+function D:_fallback(job,problem)
+ if job.candidates and #job.candidates>0 then
+  job.extract=true;self.queue[#self.queue+1]=job;return
+ end
+ self:_resolved(job,nil,problem)
 end
 function D:_resolved(job,result,why)
  self:_finish(job,result,why)
@@ -147,10 +155,14 @@ function D:tick()
      end
     end
     self:_resolved(run.job,{url=data.url,headers=headers,expires_at=self.now()+120})
-   elseif run.job.unavailable then
-    self:_resolved(run.job,nil,'This video is not available on any of the website\'s servers yet. Try again later.')
-   else self:_resolved(run.job,nil,timeout and 'Video extraction timed out.' or
-     (table.concat(run.error):sub(1,600)~='' and Web.text(table.concat(run.error)):sub(1,600) or 'This website or video host is not supported by the extractor.')) end
+   else
+    -- This page's own failure is the answer; another page waiting for the extractor gets
+    -- its turn first.
+    local problem=timeout and 'Video extraction timed out.' or
+     (table.concat(run.error):sub(1,600)~='' and Web.text(table.concat(run.error)):sub(1,600) or 'This website or video host is not supported by the extractor.')
+    if run.job.unavailable then problem=problem..' Other servers report that the video is not available yet.' end
+    self:_fallback(run.job,problem)
+   end
   end
  end
  if self.active>=2 or #self.queue==0 then return end
@@ -171,7 +183,7 @@ function D:tick()
   if not response or not response.ok then
    if job.resolve and self:_next_server(job) then return end
    local problem=response and ('Website returned HTTP '..tostring(response.status)..'.') or tostring(why or 'No response.')
-   if job.resolve then self:_resolved(job,nil,problem) else self:_finish(job,nil,problem) end
+   if job.resolve then self:_fallback(job,problem) else self:_finish(job,nil,problem) end
    return
   end
   local text=response.body or ''
@@ -181,7 +193,7 @@ function D:tick()
    if Web.unavailable(text) then
     job.unavailable=true
     if self:_next_server(job) then return end
-    return self:_resolved(job,nil,'The video host reports that this video is unavailable.')
+    return self:_fallback(job,'The video host reports that this video is unavailable.')
    end
    local restricted=Web.restricted(text)
    if restricted then return self:_resolved(job,nil,restricted) end
@@ -197,8 +209,12 @@ function D:tick()
     job.request={url=step.url,headers=step.headers}
     self.queue[#self.queue+1]=job;return
    end
+   -- No stream here, but the extractor may still read this page: keep it for after the
+   -- other servers.
+   job.candidates=job.candidates or {}
+   job.candidates[#job.candidates+1]=request.url
    if self:_next_server(job) then return end
-   job.extract=true;self.queue[#self.queue+1]=job;return
+   return self:_fallback(job)
   end
   local result
   if job.provider.kind=='archive' then result={items=Providers.parseArchive(text),has_more=true}

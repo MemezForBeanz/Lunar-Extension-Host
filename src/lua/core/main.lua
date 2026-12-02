@@ -1206,6 +1206,7 @@ tab_groups = TabGroups:new({
 		if tool_rail then tool_rail:refresh() end
 		host:_applyTabScopes()
 		refresh_shell_budget()
+		if host._immersive_check then host._immersive_check() end
 	end,
 	on_strip_created = function(strip) tab_order:install(strip) end,
 	on_new_group = function(strip)
@@ -1306,14 +1307,30 @@ do
 	local function show_strips(strips)
 		for _, strip in ipairs(strips or {}) do pcall(iup.SetAttribute, strip, "SHOWTABS", "YES") end
 	end
+	-- The page's pane fills the workspace and its tab strips go; the record says what to undo.
+	local function claim(page, record)
+		local strip = page and tab_groups:rootOf(page)
+		record.focused = strip and pane_grid:isSplit() and not pane_grid:isFocused()
+			and pane_grid:toggleFocus(strip) or false
+		record.strips = page and hide_strips(page) or {}
+	end
+	local function release(record)
+		show_strips(record.strips)
+		if record.focused then pane_grid:restoreFocus() end
+		record.strips, record.focused = {}, false
+	end
 	local handler
 	handler = function(on, opts)
 		if on then
-			if current and current.opts ~= opts and current.opts.on_exit then
+			local takeover = current and current.opts ~= opts
+				and (current.opts.page == nil or current.opts.page ~= opts.page)
+			if takeover then
 				-- Another page takes over: the first one puts its parts back and hears that it
-				-- is no longer fullscreen.
+				-- is no longer fullscreen, and the shell follows the new page.
 				if current.opts.on_frame then pcall(current.opts.on_frame, 0) end
-				pcall(current.opts.on_exit)
+				if current.opts.on_exit then pcall(current.opts.on_exit) end
+				release(current)
+				claim(opts.page, current)
 			end
 			if not current then
 				monitor_fit:suspend(true)
@@ -1322,11 +1339,8 @@ do
 					monitor_fit:suspend(false)
 					return nil, why
 				end
-				local page = opts.page
-				local strip = page and tab_groups:rootOf(page)
-				current = { opts = opts, focused = strip and pane_grid:isSplit() and not pane_grid:isFocused()
-					and pane_grid:toggleFocus(strip) or false }
-				current.strips = page and hide_strips(page) or {}
+				current = { opts = opts }
+				claim(opts.page, current)
 				-- Escape always leaves, whichever page or pane has the keyboard.
 				current.escape = host:registerShortcut(iup.K_ESC, function()
 					local leaving = current and current.opts
@@ -1347,12 +1361,19 @@ do
 		if was.escape then host:unregisterShortcut(was.escape) end
 		WindowFullscreen.set(iup, dlg, false)
 		monitor_fit:suspend(false)
-		show_strips(was.strips)
-		if was.focused then pane_grid:restoreFocus() end
+		release(was)
 		view_layout:setImmersive(false, { on_frame = was.opts.on_frame })
 		return true
 	end
 	host._immersive_handler = handler
+	-- A fullscreen page that closes takes fullscreen with it (TabGroups' on_change hears it).
+	host._immersive_check = function()
+		local page = current and current.opts.page
+		if not page or tab_groups:rootOf(page) then return end
+		local leaving = current.opts
+		handler(false)
+		if leaving.on_exit then pcall(leaving.on_exit) end
+	end
 end
 -- The button shows the mode on screen and says what a press will do, or why it can't.
 theme_mgr:onApply(function()

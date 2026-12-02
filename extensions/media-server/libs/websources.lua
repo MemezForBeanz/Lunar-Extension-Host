@@ -98,10 +98,13 @@ local function json_ld(html, base)
   for _,item in ipairs(entries) do
    if type(item)=='table' then
     local kind=tostring(item['@type'] or ''):lower()
-    -- The site's own WebSite/Organization entries name the site, not the title.
-    local site_level=kind=='website' or kind=='organization' or kind=='webpage' or kind=='breadcrumblist' or kind=='collectionpage'
-    if site_level then item={publisher=item.publisher} end
-    if not facts.title and (kind:find('movie',1,true) or kind:find('tv',1,true) or kind=='video' or item.headline or item.name) then
+    -- The site's own WebSite/Organization entries describe the site, not the title: only
+    -- their publisher counts. A page-level entry names the page or the site, so it gives no
+    -- title, but its description and image are the page's own.
+    local site=kind=='website' or kind=='organization'
+    local page_level=site or kind=='webpage' or kind=='breadcrumblist' or kind=='collectionpage'
+    if site then item={publisher=item.publisher} end
+    if not facts.title and not page_level and (kind:find('movie',1,true) or kind:find('tv',1,true) or kind=='video' or item.headline or item.name) then
      facts.title=item.headline or item.name
     end
     facts.overview=facts.overview or item.description
@@ -276,7 +279,13 @@ function M.parse(html, base, provider, query, details, context)
    local path=address and url.parse(address).path or ''
   -- WCO episode links end with their download-quality badges.
   local title=M.text(body)
-  if config.adapter=='wco' then title=title:gsub('%s+FullHD$',''):gsub('%s+HD$',''):gsub('%s+SD$',''):gsub('%s+HD$','') end
+  if config.adapter=='wco' then
+   local trimmed
+   repeat
+    trimmed=title
+    for _,badge in ipairs({'FullHD','HD','SD'}) do title=title:gsub('%s+'..badge..'$','') end
+   until title==trimmed
+  end
   if title=='' then title=image.alt or a.title or
    (details and facts.title~='' and facts.title) or (path:match('/([^/]+)$') or ''):gsub('[%-%_]+',' ') end
   local match=same and ((config.adapter=='9anime' and path:match('^/anime/')) or

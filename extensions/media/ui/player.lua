@@ -327,6 +327,8 @@ function M.new(ctx, opts)
 		if hidden == 0 then
 			-- Back to normal: let go of every clamp and lay the page out as it was.
 			folded = nil
+			-- The page's own gap, even if the rail was hidden going in: fit may show it now.
+			iup.SetAttribute(api.widget, "GAP", tostring(RAIL_GAP))
 			for _, widget in ipairs({ rail, controls }) do
 				iup.SetAttribute(widget, "MAXSIZE", nil)
 				iup.SetAttribute(widget, "FLOATING", "NO")

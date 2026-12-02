@@ -228,7 +228,8 @@ function M:_play_copy()
 		-- try in turn, starting with the source the person picked.
 		if entry.file_id == nil then
 			local files = Client.fileCopies(detail, try.prefer)
-			if #files > 1 then
+			-- Even one copy is named by its file, so an offline file before it isn't chosen.
+			if #files > 0 then
 				table.remove(try.copies, try.index)
 				for offset, copy in ipairs(files) do
 					copy.item = item
