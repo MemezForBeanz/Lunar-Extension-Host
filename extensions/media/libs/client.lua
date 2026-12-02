@@ -52,12 +52,62 @@ local function stream_of(file, kind)
 	end
 end
 
---- Fill an item with what its first file says.
+--- One copy per file of a title: its files on disk first, then each website it was saved from.
+-- @tparam table detail the server's item answer
+-- @tparam[opt] string prefer a source name to put first
+-- @treturn table entries with `file_id`, `source`, `web`, `quality`, `health`
+function M.fileCopies(detail, prefer)
+	local local_copies, web_copies = {}, {}
+	for _, file in ipairs(detail.files or {}) do
+		if file.missing_at == nil then
+			local web = file.is_remote == 1 or file.is_remote == true
+			local video = stream_of(file, "video")
+			local entry = { file_id = file.id, web = web, health = "ok",
+				source = type(file.source_name) == "string" and file.source_name or (web and "Web" or "Local file"),
+				quality = video and resolution_of(video.height) or nil }
+			local list = web and web_copies or local_copies
+			list[#list + 1] = entry
+		end
+	end
+	local out, rest = {}, {}
+	for _, list in ipairs({ local_copies, web_copies }) do
+		for _, entry in ipairs(list) do
+			local target = (prefer == nil or entry.source == prefer) and out or rest
+			target[#target + 1] = entry
+		end
+	end
+	for _, entry in ipairs(rest) do out[#out + 1] = entry end
+	return out
+end
+
+--- Show a title's files as its copies, so a person can pick one. Copies the item already has
+-- in other libraries stay where they are.
+-- @tparam table item
+-- @tparam table detail the server's answer for this item
+function M.expandCopies(item, detail)
+	local files = M.fileCopies(detail)
+	if #files < 2 then return end
+	local out = {}
+	for _, entry in ipairs(item.copy_list or { { item = item } }) do
+		if (entry.item or item) == item and entry.file_id == nil then
+			for _, copy in ipairs(files) do copy.item = item; out[#out + 1] = copy end
+		else
+			out[#out + 1] = entry
+		end
+	end
+	item.copy_list = out
+end
+
+--- Fill an item with what one of its files says: `file_id`'s, or the first.
 -- @tparam table item a library item
 -- @tparam table detail the server's item answer
+-- @tparam[opt] number file_id
 -- @treturn table the same item
-function M.applyDetail(item, detail)
+function M.applyDetail(item, detail, file_id)
 	local file = (detail.files or {})[1]
+	for _, candidate in ipairs(detail.files or {}) do
+		if file_id ~= nil and candidate.id == file_id then file = candidate end
+	end
 	item.file_id = file and file.id or nil
 	item.offline = file ~= nil and file.missing_at ~= nil
 	local position = detail.progress and detail.progress.position_ms or 0
@@ -341,7 +391,7 @@ function M.seasonsFrom(answer)
 			season.episodes[i] = { id = entry.id, kind = "episode", title = entry.title, season = raw.season,
 				episode = entry.episode, minutes = minutes and math.floor(minutes / 60000) or nil,
 				progress = entry.watched == 1 and 1 or (minutes and minutes > 0 and position / minutes or 0),
-				position_ms = position }
+				position_ms = position, sources = type(entry.sources) == "table" and entry.sources or {} }
 		end
 		seasons[#seasons + 1] = season
 	end
@@ -378,6 +428,9 @@ end
 
 function Client:discover(body, done) self:_request("POST", "/v1/discover", body, done) end
 function Client:metadataStatus(done) self:_request("GET", "/v1/metadata", nil, done) end
+function Client:configureMetadata(token, done)
+	self:_request("POST", "/v1/metadata/configure", { token = token }, done)
+end
 function Client:status(done) self:_request("GET", "/v1/status", nil, done) end
 function Client:refreshMetadata(work_id, done) self:_request("POST", "/v1/metadata/refresh", { work_id = work_id }, done) end
 function Client:searchMetadata(work_id, query, done) self:_request("POST", "/v1/items/" .. tostring(work_id) .. "/metadata/search", { query = query }, done) end
@@ -385,8 +438,8 @@ function Client:matchMetadata(work_id, external_id, done) self:_request("POST", 
 function Client:metadataJob(id, done) self:_request("GET", "/v1/metadata/jobs/" .. tostring(id), nil, done) end
 function Client:applyMetadata(work_id,facts,done) self:_request('POST','/v1/items/'..tostring(work_id)..'/metadata/apply',facts,done) end
 function Client:discovery(id, done) self:_request("GET", "/v1/discover/" .. tostring(id), nil, done) end
-function Client:importDiscovery(id, key, done)
-	self:_request("POST", "/v1/discover/" .. tostring(id) .. "/import", { key = key }, done)
+function Client:importDiscovery(id, key, done, library_id)
+	self:_request("POST", "/v1/discover/" .. tostring(id) .. "/import", { key = key, library_id = library_id }, done)
 end
 function Client:downloadDiscovery(id, key, library_id, done)
 	self:_request("POST", "/v1/discover/" .. tostring(id) .. "/download",

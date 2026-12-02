@@ -3,7 +3,16 @@ local cjson=require('cjson')
 local Web=require('libs.websources')
 local Providers=require('libs.providers')
 local D={};D.__index=D
-local M={TTL=300,MAX_JOBS=24,MAX_BYTES=2*1024*1024,TIMEOUT=45}
+local M={TTL=300,MAX_JOBS=24,MAX_BYTES=2*1024*1024,TIMEOUT=45,MAX_FOLLOWUPS=4,
+ -- Some hosts (WCO) bind a video link to the User-Agent that asked for it, so every
+ -- resolve step and the player share this one.
+ USER_AGENT='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'}
+local function has(headers,name)
+ for k,v in pairs(headers) do
+  local key=type(k)=='string' and k or (type(v)=='string' and v:match('^([^:]+):')) or ''
+  if key:lower()==name then return true end
+ end
+end
 function M.new(opts)
  return setmetatable({http=opts.http,spawn=opts.spawn,extractor=opts.extractor,now=opts.now or os.time,
   providers=opts.providers,jobs={},queue={},serial=0,active=0,cache={},closed=false},D)
@@ -53,7 +62,7 @@ function D:begin(body)
  if not request then return nil,why end
  local job,problem=self:_new();if not job then return nil,problem end
  job.provider,job.query,job.page,job.request,job.details=provider,query,page,request,body.details==true
- job.cache_key=provider.id..':'..request.url..':'..tostring(job.details)
+ job.cache_key=provider.id..':'..request.url..':'..tostring(request.body or '')..':'..tostring(job.details)
  local cached=self.cache[job.cache_key]
  if cached and self.now()-cached.at<M.TTL then self:_finish(job,cached.result) else self.queue[#self.queue+1]=job end
  return {id=job.id,state=job.state}
@@ -97,6 +106,15 @@ function D:_extract(job)
  if not process then return self:_resolved(job,nil,tostring(why)) end
  self.extracting={job=job,process=process,started=self.now(),output={},bytes=0,error={}}
 end
+function D:_next_server(job)
+ local servers=job.servers
+ if type(servers)~='table' or #servers==0 then return false end
+ local address=table.remove(servers,1)
+ job.followups,job.referer=0,nil
+ job.request={url=address}
+ self.queue[#self.queue+1]=job
+ return true
+end
 function D:_resolved(job,result,why)
  self:_finish(job,result,why)
  if job.done then job.done(result,why);job.done=nil end
@@ -129,6 +147,8 @@ function D:tick()
      end
     end
     self:_resolved(run.job,{url=data.url,headers=headers,expires_at=self.now()+120})
+   elseif run.job.unavailable then
+    self:_resolved(run.job,nil,'This video is not available on any of the website\'s servers yet. Try again later.')
    else self:_resolved(run.job,nil,timeout and 'Video extraction timed out.' or
      (table.concat(run.error):sub(1,600)~='' and Web.text(table.concat(run.error)):sub(1,600) or 'This website or video host is not supported by the extractor.')) end
   end
@@ -141,25 +161,43 @@ function D:tick()
  end
  table.remove(self.queue,1);job.state='running';self.active=self.active+1
  local request=job.request;request.timeout=20;request.max_bytes=M.MAX_BYTES
+ if job.resolve then
+  request.headers=request.headers or {}
+  if not has(request.headers,'user-agent') then request.headers['User-Agent']=M.USER_AGENT end
+ end
  self.http(request,function(response,why)
   self.active=self.active-1
   if self.closed or job.cancelled then return end
   if not response or not response.ok then
+   if job.resolve and self:_next_server(job) then return end
    local problem=response and ('Website returned HTTP '..tostring(response.status)..'.') or tostring(why or 'No response.')
    if job.resolve then self:_resolved(job,nil,problem) else self:_finish(job,nil,problem) end
    return
   end
   local text=response.body or ''
   if job.resolve then
-   if Web.unavailable(text) then return self:_resolved(job,nil,'The video host reports that this video is unavailable.') end
-   local stream=Web.stream(text,request.url)
-   if stream then return self:_resolved(job,{url=stream,headers={'Referer: '..request.url},expires_at=self.now()+120}) end
-   local embed=Web.embed(text,request.url)
-   if embed and embed~=request.url and (job.followups or 0)<2 then
+   -- The watch page itself may list other servers for the same episode; try them in turn.
+   if not job.servers then job.servers=Web.servers(text,request.url) end
+   if Web.unavailable(text) then
+    job.unavailable=true
+    if self:_next_server(job) then return end
+    return self:_resolved(job,nil,'The video host reports that this video is unavailable.')
+   end
+   local restricted=Web.restricted(text)
+   if restricted then return self:_resolved(job,nil,restricted) end
+   local step=Web.next(text,request.url,job.referer)
+   if step and step.stream then
+    local headers=step.headers or {}
+    if not has(headers,'user-agent') then headers[#headers+1]='User-Agent: '..M.USER_AGENT end
+    return self:_resolved(job,{url=step.stream,headers=headers,expires_at=self.now()+120})
+   end
+   if step and step.url and step.url~=request.url and (job.followups or 0)<M.MAX_FOLLOWUPS then
     job.followups=(job.followups or 0)+1
-    job.request={url=embed,headers={Referer=request.url}}
+    job.referer=step.referer or request.url
+    job.request={url=step.url,headers=step.headers}
     self.queue[#self.queue+1]=job;return
    end
+   if self:_next_server(job) then return end
    job.extract=true;self.queue[#self.queue+1]=job;return
   end
   local result
@@ -173,6 +211,8 @@ function D:tick()
    self.queue[#self.queue+1]=job;return
   end
   result.page=job.page
+  -- A posted site search answers with one page of results.
+  if request.method=='POST' then result.has_more=false end
   self:_finish(job,result)
  end)
 end

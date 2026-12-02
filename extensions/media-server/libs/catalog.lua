@@ -24,14 +24,39 @@ local function row_of(raw)
 	return out
 end
 
--- Catalog responses describe provenance, never the private request credentials.
-local function public_remote(encoded)
+M.LOCAL_SOURCE = "Local file"
+
+--- The name a person knows a copy's source by: the site or provider it came from.
+-- @tparam table|nil remote a file's decoded remote record; nil for a file on disk
+-- @treturn string
+function M.sourceName(remote)
+	if type(remote) ~= "table" then return M.LOCAL_SOURCE end
+	-- Website entries name their adapter as `source_id`; other providers' copies as `provider_id`.
+	local id = remote.provider_id or remote.source_id
+	if type(id) == "string" then
+		for _, list in ipairs({ require("libs.websources").SITES, require("libs.providers").BUILTIN }) do
+			for _, provider in ipairs(list) do
+				if provider.id == id then return provider.name end
+			end
+		end
+	end
+	return type(remote.attribution) == "string" and remote.attribution ~= "" and remote.attribution or "Web"
+end
+
+local function decoded_remote(encoded)
 	if not encoded then return nil end
 	local ok, remote = pcall(require("cjson").decode, encoded)
 	if not ok or type(remote) ~= "table" then return nil end
+	return remote
+end
+
+-- Catalog responses describe provenance, never the private request credentials.
+local function public_remote(encoded)
+	local remote = decoded_remote(encoded)
+	if not remote then return nil end
 	return { source_id = remote.source_id, source_url = remote.source_url,
 		attribution = remote.attribution, stream_urls = remote.stream_urls or remote.alternatives,
-		site_metadata = remote.site_metadata }
+		site_metadata = remote.site_metadata, provider_id = remote.provider_id, source_name = M.sourceName(remote) }
 end
 
 --- Wrap an open, migrated database.
@@ -132,18 +157,29 @@ function Catalog:_showWork(library_id, parsed)
 	return self:_work(library_id, nil, 'show', wanted, parsed.show, parsed.show_year), wanted
 end
 
-function Catalog:_work_for(library_id, parsed)
+--- The episode work under a show, made with its season when either is new.
+function Catalog:_episodeUnder(show_id, season, episode)
+	local show = self:_one("SELECT library_id, identity FROM works WHERE id = ?", show_id)
+	local season_key = show.identity .. ":" .. season
+	local season_title = season == 0 and "Specials" or ("Season " .. season)
+	local season_id = self:_work(show.library_id, show_id, "season", season_key, season_title, nil, season)
+	return self:_work(show.library_id, season_id, "episode", season_key .. ":" .. episode, "Episode " .. episode, nil,
+		season, episode)
+end
+
+function Catalog:_work_for(library_id, parsed, loose)
 	if parsed.kind == "movie" then
-		local identity = "m:" .. naming.sortKey(parsed.title) .. ":" .. tostring(parsed.year or "")
-		return self:_work(library_id, nil, "movie", identity, parsed.title, parsed.year)
+		local prefix = "m:" .. naming.sortKey(parsed.title) .. ":"
+		-- A website rarely gives a year; it joins the one dated film of that name already here.
+		if loose and not parsed.year then
+			local rows = self:_rows([[SELECT id FROM works WHERE library_id = ? AND kind = 'movie'
+				AND substr(identity, 1, ?) = ? LIMIT 2]], library_id, #prefix, prefix)
+			if #rows == 1 then return rows[1].id end
+		end
+		return self:_work(library_id, nil, "movie", prefix .. tostring(parsed.year or ""), parsed.title, parsed.year)
 	end
-	local show, show_key = self:_showWork(library_id, parsed)
-	local season_key = show_key .. ":" .. parsed.season
-	local season_title = parsed.season == 0 and "Specials" or ("Season " .. parsed.season)
-	local season = self:_work(library_id, show, "season", season_key, season_title, nil, parsed.season)
-	local label = "Episode " .. parsed.episode
-	return self:_work(library_id, season, "episode", season_key .. ":" .. parsed.episode, label, nil,
-		parsed.season, parsed.episode)
+	local show = self:_showWork(library_id, parsed)
+	return self:_episodeUnder(show, parsed.season, parsed.episode)
 end
 
 -- Reclassification retains user state even when an old, fragmented hierarchy is
@@ -182,8 +218,22 @@ end
 function Catalog:_regroupEpisode(file, parsed)
 	local old = self:_one('SELECT * FROM works WHERE id = ?', file.work_id)
 	if not old or old.kind ~= 'episode' then return end
-	local target = self:_work_for(file.library_id, parsed)
-	if old.id == target then return end
+	-- A show a provider has named may hold copies filed under other spellings; a rescan keeps
+	-- the file in that show, only moving it to another episode number if its name says so.
+	local season = old.parent_id and self:_one("SELECT parent_id FROM works WHERE id = ?", old.parent_id)
+	local show = season and season.parent_id
+	if show and self:_one("SELECT work_id FROM work_metadata WHERE work_id = ?", show) then
+		if old.season == parsed.season and old.episode == parsed.episode then return end
+		return self:_moveFile(file, self:_episodeUnder(show, parsed.season, parsed.episode))
+	end
+	return self:_moveFile(file, self:_work_for(file.library_id, parsed))
+end
+
+-- Move one file to another work, carrying what people did with the old one and retiring
+-- any part of the old tree the move left empty.
+function Catalog:_moveFile(file, target)
+	local old = self:_one('SELECT * FROM works WHERE id = ?', file.work_id)
+	if not old or old.id == target then return end
 	self:_carryWorkData(old.id, target, true)
 	self:_rows('UPDATE files SET work_id = ? WHERE id = ?', target, file.id)
 	local previous, next_work = old, self:_one('SELECT * FROM works WHERE id = ?', target)
@@ -199,7 +249,61 @@ function Catalog:_regroupEpisode(file, parsed)
 			AND NOT EXISTS (SELECT 1 FROM works WHERE parent_id = ?)]], previous.id, previous.id, previous.id)
 		previous, next_work = parent, next_parent
 	end
-	self:queueFrame(file.id)
+	if not self:_one("SELECT id FROM files WHERE id = ? AND remote IS NOT NULL", file.id) then self:queueFrame(file.id) end
+end
+
+-- Delete a work and the parents above it once nothing hangs off them.
+function Catalog:_prune(work_id)
+	while work_id do
+		local row = self:_one("SELECT parent_id FROM works WHERE id = ?", work_id)
+		if not row then return end
+		if self:_one("SELECT id FROM files WHERE work_id = ? LIMIT 1", work_id)
+			or self:_one("SELECT id FROM works WHERE parent_id = ? LIMIT 1", work_id) then return end
+		self:_rows("DELETE FROM works WHERE id = ?", work_id)
+		work_id = row.parent_id
+	end
+end
+
+-- Fold one title into another: its files become more copies of the survivor, and its
+-- episodes join the survivor's episodes of the same number.
+function Catalog:_mergeWorks(from_id, to_id)
+	local from = self:_one("SELECT * FROM works WHERE id = ?", from_id)
+	local to = self:_one("SELECT * FROM works WHERE id = ?", to_id)
+	if not from or not to or from.id == to.id or from.kind ~= to.kind then return end
+	if from.kind == "show" then
+		for _, season in ipairs(self:_rows("SELECT * FROM works WHERE parent_id = ? ORDER BY id", from.id)) do
+			for _, episode in ipairs(self:_rows("SELECT * FROM works WHERE parent_id = ? ORDER BY id", season.id)) do
+				local target = self:_episodeUnder(to.id, season.season or 1, episode.episode or 0)
+				self:_rows("UPDATE files SET work_id = ? WHERE work_id = ?", target, episode.id)
+				self:_carryWorkData(episode.id, target, true)
+				-- A numbered placeholder gives way to the episode's real name.
+				self:_rows([[UPDATE works SET title = ? WHERE id = ? AND title = ? AND ? <> ?]], episode.title, target,
+					"Episode " .. tostring(episode.episode), episode.title, "Episode " .. tostring(episode.episode))
+				self:_rows("DELETE FROM works WHERE id = ?", episode.id)
+			end
+			local target_season = self:_one("SELECT id FROM works WHERE parent_id = ? AND kind = 'season' AND season = ?",
+				to.id, season.season or 1)
+			if target_season then self:_carryWorkData(season.id, target_season.id, true) end
+			self:_rows("DELETE FROM works WHERE id = ?", season.id)
+		end
+	else
+		self:_rows("UPDATE files SET work_id = ? WHERE work_id = ?", to.id, from.id)
+	end
+	self:_carryWorkData(from.id, to.id, true)
+	self:_rows("DELETE FROM works WHERE id = ?", from.id)
+end
+
+--- Put together every copy of one title in a library once a provider has named it.
+-- @treturn number how many other titles were folded in
+function Catalog:mergeMatched(work_id)
+	local work = self:_one([[SELECT w.id, w.library_id, w.kind, m.provider, m.external_id FROM works w
+		JOIN work_metadata m ON m.work_id = w.id WHERE w.id = ?]], work_id)
+	if not work then return 0 end
+	local others = self:_rows([[SELECT w.id FROM works w JOIN work_metadata m ON m.work_id = w.id
+		WHERE w.library_id = ? AND w.kind = ? AND w.id <> ? AND m.provider = ? AND m.external_id = ?
+		ORDER BY w.id]], work.library_id, work.kind, work.id, work.provider, work.external_id)
+	for _, other in ipairs(others) do self:_mergeWorks(other.id, work.id) end
+	return #others
 end
 
 --- Record one file seen by a scan.
@@ -426,6 +530,8 @@ function Catalog:saveMetadata(work_id, facts, now, refresh_at)
 		self:_rows([[INSERT INTO metadata_jobs (work_id, state, updated_at, next_run_at) VALUES (?, 'matched', ?, ?)
 			ON CONFLICT (work_id) DO UPDATE SET state = 'matched', attempts = 0, error = NULL,
 			updated_at = excluded.updated_at, next_run_at = excluded.next_run_at]], work_id, now, refresh_at)
+		-- The same film or show saved from another site, or found on disk, becomes another copy of this one.
+		self:mergeMatched(work_id)
 		return true
 	end)
 end
@@ -577,32 +683,89 @@ function Catalog:applyDownloadOrigins(library_id)
 end
 
 --- Record one item from a source.
+-- In a library of its own, a source owns every row. Saved into a person's library it is one
+-- more copy beside their files: `opts.prefix` keeps its paths apart, and `opts.series` keeps a
+-- series' episodes together under the show they were first filed with, even after that show
+-- was renamed or merged by a metadata match.
 -- @tparam number library_id
 -- @tparam table entry `key`, `title`, `year`, `url`, `resolve`, `auth`, `overview`, `duration_ms`,
 --   `poster_url`, `backdrop_url`
 -- @tparam number scan
-function Catalog:saveRemote(library_id, entry, scan)
+-- @tparam[opt] table opts `prefix`, `series`
+function Catalog:saveRemote(library_id, entry, scan, opts)
+	opts = opts or {}
+	local shared = opts.prefix ~= nil
+	local rel = (opts.prefix or "") .. entry.key
 	local parsed = { kind = "movie", title = entry.title, year = entry.year }
 	if entry.kind == "episode" and type(entry.show) == "string" and tonumber(entry.episode) then
 		parsed = { kind = "episode", show = entry.show, show_year = entry.show_year, season = tonumber(entry.season) or 1, episode = tonumber(entry.episode) }
 	end
-	self:noteFile(library_id, entry.key, 0, 0, scan, parsed)
+	if shared then
+		local existing = self:_one("SELECT id, work_id FROM files WHERE library_id = ? AND rel_path = ?", library_id, rel)
+		local target
+		if parsed.kind == "episode" then
+			local show = existing and self:topWorkOfFile(library_id, rel)
+			if not show and opts.series then
+				show = self:_one([[SELECT s.parent_id AS id FROM files f JOIN works e ON e.id = f.work_id
+					JOIN works s ON s.id = e.parent_id WHERE f.library_id = ? AND substr(f.rel_path, 1, ?) = ?
+					AND e.kind = 'episode' LIMIT 1]], library_id, #opts.prefix, opts.prefix)
+				show = show and show.id
+			end
+			target = show and self:_episodeUnder(show, parsed.season, parsed.episode) or self:_work_for(library_id, parsed, true)
+		else
+			target = existing and existing.work_id or self:_work_for(library_id, parsed, true)
+		end
+		if existing then
+			self:_moveFile(existing, target)
+			self:_rows("UPDATE files SET seen_scan = ?, missing_at = NULL WHERE id = ?", scan, existing.id)
+		else
+			self:_rows([[INSERT INTO files (library_id, work_id, rel_path, size, mtime, seen_scan)
+				VALUES (?, ?, ?, 0, 0, ?)]], library_id, target, rel, scan)
+		end
+	else
+		self:noteFile(library_id, rel, 0, 0, scan, parsed)
+	end
 	local remote = require("cjson").encode({ url = entry.url, key = entry.key, resolve = entry.resolve, auth = entry.auth,
 		headers = entry.headers, alternatives = entry.alternatives or entry.stream_urls, stream_urls = entry.stream_urls,
 		source_id = entry.source_id, source_url = entry.source_url or entry.page_url, attribution = entry.attribution,
 		provider_id = entry.provider_id, site_metadata = {
 			overview = entry.overview, poster_url = entry.poster_url, backdrop_url = entry.backdrop_url } })
 	self:_rows("UPDATE files SET remote = ?, duration_ms = COALESCE(?, duration_ms) WHERE library_id = ? AND rel_path = ?",
-		remote, entry.duration_ms, library_id, entry.key)
-	self:_rows([[UPDATE works SET overview = COALESCE(?, overview), poster_url = ?, backdrop_url = ?
-		WHERE id = (SELECT work_id FROM files WHERE library_id = ? AND rel_path = ?)]],
-		entry.overview, entry.poster_url, entry.backdrop_url, library_id, entry.key)
+		remote, entry.duration_ms, library_id, rel)
+	local work_sql = "(SELECT work_id FROM files WHERE library_id = ? AND rel_path = ?)"
+	if shared then
+		-- Beside other copies the site's pictures and words only fill gaps: a matched
+		-- title, or one with art on disk, keeps what it has.
+		self:_rows([[UPDATE works SET overview = COALESCE(overview, ?), poster_url = COALESCE(poster_url, ?),
+			backdrop_url = COALESCE(backdrop_url, ?) WHERE id = ]] .. work_sql .. [[
+			AND NOT EXISTS (SELECT 1 FROM art WHERE work_id = works.id AND origin = 'library')]],
+			entry.overview, entry.poster_url, entry.backdrop_url, library_id, rel)
+	else
+		self:_rows("UPDATE works SET overview = COALESCE(?, overview), poster_url = ?, backdrop_url = ? WHERE id = " .. work_sql,
+			entry.overview, entry.poster_url, entry.backdrop_url, library_id, rel)
+	end
 	if parsed.kind == "episode" then
-		local top = self:topWorkOfFile(library_id, entry.key)
+		local top = self:topWorkOfFile(library_id, rel)
 		self:_rows([[UPDATE works SET overview = COALESCE(overview, ?), poster_url = COALESCE(poster_url, ?)
 			WHERE id = ?]], entry.overview, entry.poster_url, top)
-		self:_rows("UPDATE works SET title = ? WHERE id = (SELECT work_id FROM files WHERE library_id = ? AND rel_path = ?)", entry.title, library_id, entry.key)
+		-- Another copy's own episode name is not replaced by a site's.
+		local plain = shared and (" AND title = 'Episode ' || episode") or ""
+		self:_rows("UPDATE works SET title = ? WHERE id = " .. work_sql .. plain, entry.title, library_id, rel)
 	end
+end
+
+--- Close one source's sync inside a shared library: only its own copies can go missing.
+function Catalog:finishSourceScan(library_id, prefix, scan, now)
+	self:_rows([[UPDATE files SET missing_at = ? WHERE library_id = ? AND substr(rel_path, 1, ?) = ?
+		AND seen_scan <> ? AND missing_at IS NULL]], now, library_id, #prefix, prefix, scan)
+end
+
+--- Take one source's copies out of a shared library, and any title left with nothing.
+function Catalog:removeSourceFiles(library_id, prefix)
+	local works = self:_rows([[SELECT DISTINCT work_id FROM files WHERE library_id = ?
+		AND substr(rel_path, 1, ?) = ?]], library_id, #prefix, prefix)
+	self:_rows("DELETE FROM files WHERE library_id = ? AND substr(rel_path, 1, ?) = ?", library_id, #prefix, prefix)
+	for _, row in ipairs(works) do self:_prune(row.work_id) end
 end
 
 --- Queue analysis, unless it is already queued.
@@ -613,8 +776,10 @@ end
 --- Close a scan: files it did not see are marked missing, never deleted, so a
 -- disk that is offline doesn't erase a library or anyone's progress.
 function Catalog:finishScan(library_id, scan, now)
-	self:_rows([[UPDATE files SET missing_at = ? WHERE library_id = ? AND seen_scan <> ? AND missing_at IS NULL]],
-		now, library_id, scan)
+	-- A folder scan never sees the website copies saved beside its files; they are not missing.
+	self:_rows([[UPDATE files SET missing_at = ? WHERE library_id = ? AND seen_scan <> ? AND missing_at IS NULL
+		AND (remote IS NULL OR (SELECT source_id FROM libraries WHERE id = ?) IS NOT NULL)]],
+		now, library_id, scan, library_id)
 	self:_rows("UPDATE libraries SET scanned_at = ?, scan_count = ?, available = 1 WHERE id = ?", now, scan, library_id)
 end
 
@@ -704,12 +869,14 @@ function Catalog:item(id, user)
 		remote, remote IS NOT NULL AS is_remote, origin_source_id, origin_url, origin_provider_id
 		FROM files WHERE work_id = ? ORDER BY id]], id)
 	for _, file in ipairs(work.files) do
+		file.source_name = M.LOCAL_SOURCE
 		if file.remote then
 			local remote = public_remote(file.remote)
 			if remote then
 				file.remote = remote
 				file.source_id, file.source_url = remote.source_id, remote.source_url
 				file.attribution, file.stream_urls = remote.attribution, remote.stream_urls or remote.alternatives
+				file.source_name, file.provider_id = remote.source_name, remote.provider_id
 			else
 				file.remote = nil
 			end
@@ -748,7 +915,7 @@ function Catalog:episodes(show_id, user)
 		FROM works s JOIN works e ON e.parent_id = s.id
 		LEFT JOIN user_progress p ON p.work_id = e.id AND p.user = ?
 		WHERE s.parent_id = ? ORDER BY s.season, e.episode, e.id LIMIT 10000]], user, show_id)
-	local seasons, by_id = {}, {}
+	local seasons, by_id, by_episode = {}, {}, {}
 	for _, row in ipairs(rows) do
 		local season = by_id[row.season_id]
 		if not season then
@@ -757,7 +924,19 @@ function Catalog:episodes(show_id, user)
 			seasons[#seasons + 1] = season
 		end
 		season.episodes[#season.episodes + 1] = { id = row.id, title = row.title, episode = row.episode,
-			duration_ms = row.duration_ms, position_ms = row.position_ms, watched = row.watched }
+			duration_ms = row.duration_ms, position_ms = row.position_ms, watched = row.watched, sources = {} }
+		by_episode[row.id] = season.episodes[#season.episodes]
+	end
+	-- Each episode names where its copies are, so a person can pick one source for the series.
+	for _, file in ipairs(self:_rows([[SELECT f.work_id, f.remote FROM works s JOIN works e ON e.parent_id = s.id
+		JOIN files f ON f.work_id = e.id WHERE s.parent_id = ? AND f.missing_at IS NULL ORDER BY f.id LIMIT 40000]], show_id)) do
+		local episode = by_episode[file.work_id]
+		if episode then
+			local name = M.sourceName(decoded_remote(file.remote))
+			local known = false
+			for _, existing in ipairs(episode.sources) do known = known or existing == name end
+			if not known then episode.sources[#episode.sources + 1] = name end
+		end
 	end
 	return seasons
 end

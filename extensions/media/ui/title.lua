@@ -44,10 +44,26 @@ end
 -- @tparam table season `{ number, episodes }`
 -- @tparam[opt] table upcoming the episode Play will start
 -- @treturn table
-function M.rows(season, upcoming)
+--- The names of every source a show's episodes can be played from, in first-seen order.
+-- @tparam table seasons
+-- @treturn table
+function M.sources(seasons)
+	local names, seen = {}, {}
+	for _, season in ipairs(seasons or {}) do
+		for _, episode in ipairs(season.episodes or {}) do
+			for _, name in ipairs(episode.sources or {}) do
+				if not seen[name] then seen[name] = true; names[#names + 1] = name end
+			end
+		end
+	end
+	return names
+end
+
+function M.rows(season, upcoming, mixed)
 	local rows = {}
 	for i, episode in ipairs(season.episodes) do
-		rows[i] = { title = episode.title, secondary = "Episode " .. (episode.episode or i),
+		local from = mixed and #(episode.sources or {}) > 0 and (" · " .. table.concat(episode.sources, ", ")) or ""
+		rows[i] = { title = episode.title, secondary = "Episode " .. (episode.episode or i) .. from,
 			column1 = runtime(episode.minutes), column2 = episode == upcoming and "Next up" or episode_state(episode) }
 	end
 	return rows
@@ -64,6 +80,9 @@ function M.new(ctx, opts)
 	local api = {}
 	local current, seasons, season_index = nil, {}, 1
 	local similar = {}
+	-- The source a person picked for this show's episodes; nil plays whichever copy works.
+	local source_names, source_choice = {}, nil
+	local function choice() return source_choice and { source = source_choice } or nil end
 
 	local back = Kit.button(iup, { title = "Back", icon = "arrow--left", role = "actionbutton",
 		action = function() opts.on_back() end })
@@ -74,7 +93,7 @@ function M.new(ctx, opts)
 			if not current then return end
 			if current.kind ~= "show" then return opts.on_play(current) end
 			local episode = organize.nextEpisode(seasons)
-			if episode then opts.on_play(episode, organize.after(seasons, episode)) end
+			if episode then opts.on_play(episode, organize.after(seasons, episode), choice()) end
 		end,
 		secondary = {
 			label = function(item)
@@ -159,7 +178,8 @@ function M.new(ctx, opts)
 	local copy_entries = {}
 	local copies = RowList.new(iup, { rows = {}, row_height = 48, column_widths = { 160, 112 }, role = "flatrows_plain",
 		on_activate = function(pos)
-			if copy_entries[pos] and copy_entries[pos].item then opts.on_play(copy_entries[pos].item) end
+			local entry = copy_entries[pos]
+			if entry and entry.item then opts.on_play(entry.item, nil, entry.file_id and { file_id = entry.file_id } or nil) end
 		end })
 	iup.SetAttribute(copies.widget, "EXPAND", "HORIZONTAL")
 	local copies_section = L.stack(iup, { L.sectionTitle(iup, "Copies"), copies.widget }, 2)
@@ -182,7 +202,7 @@ function M.new(ctx, opts)
 		on_activate = function(pos)
 			local season = seasons[season_index]
 			local episode = season and season.episodes[pos]
-			if episode then opts.on_play(episode, organize.after(seasons, episode)) end
+			if episode then opts.on_play(episode, organize.after(seasons, episode), choice()) end
 		end })
 	iup.SetAttribute(episodes.widget, "EXPAND", "HORIZONTAL")
 
@@ -190,7 +210,7 @@ function M.new(ctx, opts)
 		season_index = index
 		local season = seasons[index]
 		local upcoming = organize.nextEpisode(seasons)
-		local rows = season and M.rows(season, upcoming) or {}
+		local rows = season and M.rows(season, upcoming, #source_names > 1) or {}
 		episodes:setRows(rows)
 		iup.SetAttribute(episodes.widget, "RASTERSIZE", "x" .. (EPISODE_ROW * #rows + 8))
 		local mark = 0
@@ -211,7 +231,24 @@ function M.new(ctx, opts)
 	end })
 	iup.SetAttribute(mark_season, "RASTERSIZE", "x32")
 
-	local season_bar = iup.hbox({ season_box.widget, iup.fill({}), mark_season, GAP = L.gap(3), ALIGNMENT = "ACENTER",
+	-- Like choosing a version: every episode plays from this source when it has a copy there,
+	-- and from the next source when it doesn't.
+	local source_box = FlatDropdown.new(iup, { items = { "Any source" }, value = 1, width = 200, role = "dropbutton_quiet",
+		on_change = function(index)
+			source_choice = index > 1 and source_names[index - 1] or nil
+		end })
+	local function fill_sources()
+		source_names = M.sources(seasons)
+		local items, chosen = { "Any source" }, 1
+		for i, name in ipairs(source_names) do
+			items[#items + 1] = "Play from " .. name
+			if name == source_choice then chosen = i + 1 end
+		end
+		if chosen == 1 then source_choice = nil end
+		source_box:setItems(items, chosen)
+		Kit.show(iup, source_box.widget, #source_names > 1, back)
+	end
+	local season_bar = iup.hbox({ season_box.widget, source_box.widget, iup.fill({}), mark_season, GAP = L.gap(3), ALIGNMENT = "ACENTER",
 		EXPAND = "HORIZONTAL", MARGIN = RING .. "x0" })
 	local episode_section = L.stack(iup, { season_bar, episodes.widget }, 2)
 
@@ -322,6 +359,7 @@ function M.new(ctx, opts)
 	--- Show a title.
 	-- @tparam table item
 	function api.open(item)
+		if item ~= current then source_choice = nil end
 		current = item
         iup.SetAttribute(library_crumb, "TITLE", item.kind == "show" and "Shows" or "Films")
         iup.SetAttribute(page.title, "TITLE", item.title)
@@ -336,6 +374,9 @@ function M.new(ctx, opts)
 			Kit.show(iup, fact_rows[i].row, value ~= "", back)
 		end
 		fill_copies(item)
+		if opts.enrich then
+			opts.enrich(item, function() if current == item then fill_copies(item); iup.Refresh(api.widget) end end)
+		end
 		Kit.show(iup, forecast_section, item.kind ~= "show", back)
 		if item.kind ~= "show" then load_forecast(item) end
 		similar = organize.similar(item, opts.pool(), SIMILAR)
@@ -348,6 +389,7 @@ function M.new(ctx, opts)
 			opts.load_seasons(item, function(loaded)
 				if current ~= item then return end
 				seasons = loaded or {}
+				fill_sources()
 				local names = {}
 				for i, season in ipairs(seasons) do names[i] = season.title or ("Season " .. season.number) end
 				season_box:setItems(#names > 0 and names or { "No seasons" }, 1)

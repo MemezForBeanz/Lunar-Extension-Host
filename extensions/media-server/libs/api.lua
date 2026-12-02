@@ -52,6 +52,12 @@ function M.mount(svc)
 			return { status = 202, json = { id = id } }
 		end
 		route("GET", "/v1/metadata", function() return { status = 200, json = svc.metadata:status() } end)
+		route("POST", "/v1/metadata/configure", function(req)
+			local body = json_body(req) or {}
+			local ok, why = svc.metadata:configure(body.token)
+			if not ok then return bad(400, why) end
+			return { status = 200, json = { configured = true } }
+		end)
 		route('POST','/v1/items/:id/metadata/apply',function(req)
 			local body=json_body(req)
 			local ok,why=svc.metadata:apply(id_of(req.params.id),body)
@@ -132,7 +138,8 @@ function M.mount(svc)
 	route("POST", "/v1/discover/:id/import", function(req)
 		local body = json_body(req)
 		if not body or type(body.key) ~= "string" or #body.key > 2048 then return bad(400, "Choose a title from discovery.") end
-		local saved, why = svc.sources:importDiscovery(req.params.id, body.key)
+		if body.library_id ~= nil and not id_of(body.library_id) then return bad(400, "Choose one of your libraries.") end
+		local saved, why = svc.sources:importDiscovery(req.params.id, body.key, body.library_id ~= nil and id_of(body.library_id) or nil)
 		if not saved then return bad(400, why) end
 		return { status = 201, json = saved }
 	end)
