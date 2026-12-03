@@ -8,6 +8,7 @@ function Layout.new(opts)
 	local settings = opts.settings
 	local self = setmetatable({ _iup = opts.iup, _root = opts.root, _motion = opts.motion,
 		_settings = settings, _rail = opts.rail, _status = opts.status, _terminal = opts.terminal,
+		_title = opts.title, _edges = opts.edges, _hidden = 0, _immersive = false, _immersive_target = {},
 		_listeners = {}, _bars = not settings or settings:get("view_bars_visible") ~= false,
 		_open = settings and settings:get("terminal_open") == true or false,
 		_height = math.max(MIN_HEIGHT, math.min(900, tonumber(settings and settings:get("terminal_height")) or 260)),
@@ -41,11 +42,17 @@ end
 -- comes from it, and the page can't grow into space the cap doesn't allow.
 -- @tparam function fn
 function Layout:setBudget(fn) self._budget = fn end
-function Layout:_barsFrame(value)
-	self._bar_progress = value
+-- Fullscreen hides the chrome on top of whatever the bars and terminal are set to, so
+-- each frame shows the smaller of the two, and leaving fullscreen lands back on both.
+function Layout:_shell(fn)
 	self:_refresh(function()
-		self._rail:setReveal(value)
-		self._status:setReveal(value)
+		local shown = 1 - self._hidden
+		if fn then fn(shown) end
+		self._rail:setReveal(self._bar_progress * shown)
+		self._status:setReveal(self._bar_progress * shown)
+		self._terminal:setHeight(self._terminal_height * shown)
+		if self._title then self._title:setReveal(shown) end
+		if self._edges then self._edges(shown) end
 		if self._budget then self._budget() end
 	end)
 end
@@ -53,11 +60,40 @@ end
 -- (nil when unknown). The terminal keeps its own minimum.
 -- @tparam function fn
 function Layout:setRoom(fn) self._room = fn end
+function Layout:_barsFrame(value)
+	self._bar_progress = value
+	self:_shell()
+end
 function Layout:_terminalFrame(value)
 	local room = value > 0 and self._room and self._room()
 	if room then value = math.min(value, math.max(MIN_HEIGHT, math.floor(room))) end
 	self._terminal_height = value
-	self:_refresh(function() self._terminal:setHeight(value) end)
+	self:_shell()
+end
+function Layout:immersive() return self._immersive end
+--- Hide every part of the shell, animated like the bars, or bring it back. Session state:
+-- nothing is saved, and the bars and terminal keep their own settings throughout.
+-- @tparam boolean on
+-- @tparam[opt] table opts `on_frame(hidden)` runs inside each frame's layout batch, from 0
+--   (all shown) to 1 (all hidden), so a page can move its own parts with the shell; `on_done()`
+function Layout:setImmersive(on, opts)
+	opts = opts or {}
+	on = on == true
+	self._immersive = on
+	local frame = opts.on_frame
+	local function step(v)
+		self._hidden = v
+		self:_shell(frame and function() pcall(frame, v) end)
+	end
+	local to = on and 1 or 0
+	if self._motion then
+		self._motion:animate({ target = self._immersive_target, from = self._hidden, to = to,
+			distance = 176 * math.abs(to - self._hidden), curve = "standard", on_frame = step,
+			on_done = function(completed) if completed and opts.on_done then opts.on_done() end end })
+	else
+		step(to)
+		if opts.on_done then opts.on_done() end
+	end
 end
 function Layout:_animate(target, from, to, frame)
 	if self._motion then

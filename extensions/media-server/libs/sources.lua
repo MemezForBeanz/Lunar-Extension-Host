@@ -171,16 +171,36 @@ function Sources:remove(id)
 	for _, field in ipairs(provider and provider.fields or {}) do
 		if field.secret then self.delete_secret(string.format("source-%d-%s", id, field.id)) end
 	end
+	local library, prefix = self:_home(source)
+	if prefix then self.catalog:batch(function() self.catalog:removeSourceFiles(library.id, prefix); return true end) end
 	self.catalog:deleteSource(id)
 	return true
 end
 
+--- Where a source's copies live: a person's own library (a website saved beside their files),
+-- or a library of the source's own.
+-- @treturn table library
+-- @treturn string|nil the path prefix that marks the source's copies in a shared library
+function Sources:_home(source)
+	local config = decode(source.config) or {}
+	local shared = tonumber(config.library_id) and self.catalog:library(tonumber(config.library_id))
+	if shared and not shared.source_id then return shared, M.prefix(source.id) end
+	return self.catalog:sourceLibrary(source), nil
+end
+
+--- The path prefix of one source's copies inside a shared library.
+function M.prefix(source_id) return "source:" .. tostring(source_id) .. "/" end
+
 function Sources:_store(source, entries)
-	local library = self.catalog:sourceLibrary(source)
-	local scan = (library.scan_count or 0) + 1
+	local library, prefix = self:_home(source)
+	local config = decode(source.config) or {}
+	local scan = prefix and self.now() or (library.scan_count or 0) + 1
 	self.catalog:batch(function()
-		for _, entry in ipairs(entries) do self.catalog:saveRemote(library.id, entry, scan) end
-		self.catalog:finishScan(library.id, scan, self.now())
+		for _, entry in ipairs(entries) do
+			self.catalog:saveRemote(library.id, entry, scan, prefix and { prefix = prefix, series = config.website_series ~= nil } or nil)
+		end
+		if prefix then self.catalog:finishSourceScan(library.id, prefix, scan, self.now())
+		else self.catalog:finishScan(library.id, scan, self.now()) end
 		return true
 	end)
 	self.catalog:sourceSynced(source.id, "ok", nil, #entries, self.now())
@@ -247,9 +267,11 @@ function Sources:list()
 	local out = {}
 	for _, source in ipairs(self.catalog:sources()) do
 		local provider = self:_provider(source.provider_id)
+		local config = decode(source.config) or {}
 		out[#out + 1] = { id = source.id, name = source.name, provider = source.provider_id,
 			provider_name = provider and provider.name, kind = provider and provider.kind, status = source.status,
-			error = source.error, items = source.items, synced_at = source.synced_at, library_id = source.library_id }
+			error = source.error, items = source.items, synced_at = source.synced_at,
+			library_id = tonumber(config.library_id) or source.library_id, shared = config.library_id ~= nil }
 	end
 	return out
 end
@@ -261,34 +283,53 @@ function Sources:_finish_open(file_id, answer)
 end
 
 --- Save an explicitly selected discovery result, without removing previously saved titles.
-function Sources:importDiscovery(id, key)
+-- With `library_id`, the title goes into that library of the person's own, beside whatever is
+-- already there: once metadata names it, it is one more copy of the same film or show.
+function Sources:importDiscovery(id, key, library_id)
 	local entry, provider = self.discovery:entry(id, key)
 	if not entry then return nil, provider end
+	local target
+	if library_id ~= nil then
+		target = self.catalog:library(tonumber(library_id) or 0)
+		if not target or target.source_id then return nil, "choose one of your own libraries" end
+	end
+	local function same_home(config) return tonumber(config.library_id) == (target and target.id or nil) end
 	if entry.is_series then
 		local source
 		for _, candidate in ipairs(self.catalog:sources()) do
 			local config = decode(candidate.config)
-			if candidate.provider_id == provider.id and config and config.website_series == entry.url then source = candidate; break end
+			if candidate.provider_id == provider.id and config and config.website_series == entry.url and same_home(config) then
+				source = candidate; break
+			end
 		end
-
-		if not source then source = self.catalog:addSource(provider.id, entry.title, cjson.encode({ website_series = entry.url }), self.now()) end
-		local library = self.catalog:sourceLibrary(source)
+		if not source then
+			source = self.catalog:addSource(provider.id, entry.title,
+				cjson.encode({ website_series = entry.url, library_id = target and target.id or nil }), self.now())
+		end
+		local library = self:_home(source)
 		self:sync(source.id)
 		return { source_id = source.id, library_id = library.id, title = entry.title, syncing = true }
 	end
 	local source
 	for _, candidate in ipairs(self.catalog:sources()) do
 		local config = decode(candidate.config)
-		if candidate.provider_id == provider.id and config and config.saved_discoveries then source = candidate; break end
+		if candidate.provider_id == provider.id and config and config.saved_discoveries and same_home(config) then source = candidate; break end
 	end
-	if not source then source = self.catalog:addSource(provider.id, provider.name .. " — saved titles", cjson.encode({ saved_discoveries = true }), self.now()) end
-	local library = self.catalog:sourceLibrary(source)
+	if not source then
+		source = self.catalog:addSource(provider.id, provider.name .. " — saved titles",
+			cjson.encode({ saved_discoveries = true, library_id = target and target.id or nil }), self.now())
+	end
+	local library, prefix = self:_home(source)
 	self.catalog:batch(function()
-		self.catalog:saveRemote(library.id, entry, library.scan_count or 0)
-		local count = self.catalog:_one("SELECT COUNT(*) AS count FROM works WHERE library_id = ? AND kind IN ('movie', 'show')", library.id).count
+		self.catalog:saveRemote(library.id, entry, prefix and self.now() or library.scan_count or 0, prefix and { prefix = prefix } or nil)
+		local count = prefix and self.catalog:_one([[SELECT COUNT(*) AS count FROM files WHERE library_id = ?
+			AND substr(rel_path, 1, ?) = ?]], library.id, #prefix, prefix).count
+			or self.catalog:_one("SELECT COUNT(*) AS count FROM works WHERE library_id = ? AND kind IN ('movie', 'show')", library.id).count
 		self.catalog:sourceSynced(source.id, "ok", nil, count, self.now())
 		return true
 	end)
+	-- A title new to this library is matched now rather than at the next sweep, so it joins its other copies.
+	self.catalog:queueMissingMetadata(self.now(), 100)
 	return { source_id = source.id, library_id = library.id, title = entry.title }
 end
 

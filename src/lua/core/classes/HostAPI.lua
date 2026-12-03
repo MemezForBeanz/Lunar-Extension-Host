@@ -684,6 +684,33 @@ function HostAPI:motion()
     return self._motion
 end
 
+--- Fullscreen for one page: the window covers its monitor and the shell around the page
+-- (title bar, sidebar, status bar, terminal, tab strips, other panes) slides away on the
+-- shared motion director, so it follows the motion switch and speed. Without motion it
+-- all happens at once.
+--
+-- `opts.page` is the page's widget, so its pane and tab strips go too. `opts.on_frame(hidden)`
+-- runs in each frame's layout, from 0 (all shown) to 1 (all hidden), so the page can move its
+-- own parts with the shell. `opts.on_exit()` runs when fullscreen ends some other way (the
+-- page is closed or another page asks).
+--
+-- @tparam boolean on
+-- @tparam[opt] table opts `page`, `on_frame`, `on_exit`
+-- @treturn[1] boolean true once the change has started
+-- @treturn[2] nil
+-- @treturn[2] string why not
+-- @usage ctx:setImmersive(true, { page = widget, on_frame = function(hidden) ... end })
+function HostAPI:setImmersive(on, opts)
+    if not self._immersive_handler then return nil, "this window has no fullscreen" end
+    return self._immersive_handler(on == true, opts or {})
+end
+
+--- Is a page fullscreen now?
+-- @treturn boolean
+function HostAPI:immersive()
+    return self._immersive_state == true
+end
+
 --- Animate a value over time, following the Carbon motion system.
 --
 -- `spec` is passed through to `core.classes.MotionDirector:animate` -- see that

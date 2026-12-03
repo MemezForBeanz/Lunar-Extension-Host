@@ -129,6 +129,21 @@ describe("persistent metadata catalog", function()
 		assert.equal('Chosen description',catalog:item(work,'desktop').overview)
 		assert.equal('cinemeta',assert(catalog:queueMetadata(work,1002)) and catalog:claimMetadata(1002).provider)
 	end)
+	it('looks a title up in the next keyless catalogue before calling it unmatched',function()
+		local now,urls=1000,{}
+		local anime={id='7',type='anime',attributes={subtype='movie',canonicalTitle='Titanic',startDate='1997-01-01'}}
+		local service=Metadata.new({catalog=catalog,now=function() return now end,getenv=function() return nil end,
+			http=function(request,done)
+				urls[#urls+1]=request.url
+				if request.url:find('cinemeta',1,true) then return done({ok=true,status=200,body='{"metas":[]}'}) end
+				if request.url:find('/anime/7',1,true) then return done({ok=true,status=200,body=cjson.encode({data=anime})}) end
+				done({ok=true,status=200,body=cjson.encode({data={anime}})})
+			end})
+		service:tick();now=now+2;service:tick()
+		assert.truthy(urls[1]:find('cinemeta',1,true))
+		assert.truthy(urls[2]:find('kitsu',1,true))
+		assert.equal(1,catalog:metadataStatus().matched)
+	end)
 	it("fetches a search then details, keeps one job active and honors credentials", function()
 		local pending, requests, now = {}, {}, 1000
 		local service = Metadata.new({ catalog = catalog, provider='tmdb', now = function() return now end,
@@ -155,11 +170,12 @@ describe("persistent metadata catalog", function()
 		assert.is_nil(service:status().error:find("bad", 1, true))
 	end)
 	it('uses keyless movie metadata without credentials', function()
-		local seen
+		local seen = {}
 		local service = Metadata.new({ catalog = catalog, getenv = function() return nil end,
-			http = function(request,done) seen=request;done({ok=true,status=200,body='{"metas":[]}'}) end })
+			http = function(request,done) seen[#seen+1]=request;done({ok=true,status=200,body='{"metas":[]}'}) end })
 		service:tick();assert.equal('ready',service:status().state)
-		assert.is_truthy(seen.url:find('https://v3-cinemeta.strem.io/',1,true));assert.is_nil(seen.headers.Authorization)
+		assert.is_truthy(seen[1].url:find('https://v3-cinemeta.strem.io/',1,true))
+		for _, request in ipairs(seen) do assert.is_nil(request.headers.Authorization) end
 		assert.is_nil(service:configure("token"))
 	end)
 end)

@@ -55,6 +55,17 @@ local function animeKind(kind,t) local movie=type(t)=='string' and t:lower()=='m
 local function common(provider,kind,id,title)
  return {provider=provider,kind=kind,id=id,external_id=tostring(id),title=title,genres={},people={},cast={}}
 end
+-- Anime catalogues list romaji, English and abbreviated names; any of them may be what a site shows.
+local function alternates(...)
+ local out,seen={},{}
+ for _,group in ipairs({...}) do
+  for _,v in pairs(obj(group)) do
+   local t=type(v)=='table' and v.title or v
+   if type(t)=='string' and t~='' and #out<16 and not seen[t] then seen[t]=true;out[#out+1]=t:sub(1,400) end
+  end
+ end
+ return out
+end
 local function convert(provider,kind,r)
  r=obj(r);local id=M.validId(provider,(provider=='tvdb' and r.tvdb_id) or r.id or r.mal_id or r['#IMDB_ID'])
  if not id then return end
@@ -72,11 +83,11 @@ local function convert(provider,kind,r)
   f.studio=str(obj(r.network).name) or str(obj(r.webChannel).name);f.source_url='https://www.tvmaze.com/shows/'..id
   for _,c in ipairs(list(obj(r._embedded).cast)) do if #f.cast>=32 then break end;local name=str(obj(c.person).name,160);if name then f.people[#f.people+1]=name;f.cast[#f.cast+1]={name=name,role=str(obj(c.character).name,240),profile_url=M.image(obj(obj(c.person).image).medium)} end end
  elseif provider=='jikan' then
-  f.original_title=str(r.title_japanese);f.overview=M.plain(r.synopsis);f.year=num(r.year) or num(obj(obj(obj(r.aired).prop).from).year);f.poster_url=M.image(obj(obj(r.images).jpg).large_image_url or obj(obj(r.images).jpg).image_url)
+  f.original_title=str(r.title_japanese);f.alt_titles=alternates({r.title,r.title_english},r.title_synonyms,r.titles);f.overview=M.plain(r.synopsis);f.year=num(r.year) or num(obj(obj(obj(r.aired).prop).from).year);f.poster_url=M.image(obj(obj(r.images).jpg).large_image_url or obj(obj(r.images).jpg).image_url)
   f.rating=num(r.score);f.content_rating=str(r.rating,120);f.studio=str(obj(list(r.studios)[1]).name,240);f.source_url='https://myanimelist.net/anime/'..id
   for _,g in ipairs(list(r.genres)) do if #f.genres<32 and str(g.name,120) then f.genres[#f.genres+1]=str(g.name,120) end end
  elseif provider=='kitsu' then
-  f.original_title=str(obj(a.titles).ja_jp);f.overview=M.plain(a.synopsis or a.description);f.year=year(a.startDate);f.poster_url=M.image(obj(a.posterImage).large or obj(a.posterImage).original);f.backdrop_url=M.image(obj(a.coverImage).large or obj(a.coverImage).original)
+  f.original_title=str(obj(a.titles).ja_jp);f.alt_titles=alternates({a.canonicalTitle},a.titles,a.abbreviatedTitles);f.overview=M.plain(a.synopsis or a.description);f.year=year(a.startDate);f.poster_url=M.image(obj(a.posterImage).large or obj(a.posterImage).original);f.backdrop_url=M.image(obj(a.coverImage).large or obj(a.coverImage).original)
   f.rating=num(a.averageRating) and num(a.averageRating)/10;f.content_rating=str(a.ageRating,120);f.source_url='https://kitsu.app/anime/'..id
  elseif provider=='imdbot' then
   f.year=num(r['#YEAR']);f.poster_url=M.image(r['#IMG_POSTER']);f.source_url='https://www.imdb.com/title/'..id..'/'
@@ -112,7 +123,36 @@ function M.details(provider,kind,id,raw)
  if provider=='kitsu' then for _,g in ipairs(list(data.included)) do if g.type=='genres' and str(obj(g.attributes).name,120) and #f.genres<32 then f.genres[#f.genres+1]=str(g.attributes.name,120) end end end
  return f
 end
-M.pick=tmdb.pick
+-- Latin letters with accents fold to plain ASCII so "Shippûden" matches "Shippuden".
+local FOLD={['à']='a',['á']='a',['â']='a',['ä']='a',['ã']='a',['å']='a',['ā']='a',['ç']='c',['è']='e',['é']='e',['ê']='e',['ë']='e',['ē']='e',
+ ['ì']='i',['í']='i',['î']='i',['ï']='i',['ī']='i',['ñ']='n',['ò']='o',['ó']='o',['ô']='o',['ö']='o',['õ']='o',['ø']='o',['ō']='o',
+ ['ù']='u',['ú']='u',['û']='u',['ü']='u',['ū']='u',['ý']='y',['ÿ']='y',
+ -- string.lower only folds ASCII, so the capitals are listed too.
+ ['À']='a',['Á']='a',['Â']='a',['Ä']='a',['Ã']='a',['Å']='a',['Ā']='a',['Ç']='c',['È']='e',['É']='e',['Ê']='e',['Ë']='e',['Ē']='e',
+ ['Ì']='i',['Í']='i',['Î']='i',['Ï']='i',['Ī']='i',['Ñ']='n',['Ò']='o',['Ó']='o',['Ô']='o',['Ö']='o',['Õ']='o',['Ø']='o',['Ō']='o',
+ ['Ù']='u',['Ú']='u',['Û']='u',['Ü']='u',['Ū']='u',['Ý']='y',['Ÿ']='y'}
+function M.normalize(value)
+ local s=tostring(value or ''):lower()
+ for from,to in pairs(FOLD) do s=s:gsub(from,to) end
+ return (s:gsub('&',' and '):gsub('[%s%p]',''))
+end
+--- Automatic matching stays exact: one candidate whose title, original or alternate title
+-- equals the work's title (and year, when the work has one).
+function M.pick(work,results)
+ local target=M.normalize(work.title)
+ if target=='' then return nil,'title is empty' end
+ local found
+ for _,row in ipairs(results or {}) do
+  local same=M.normalize(row.title)==target or (row.original_title and M.normalize(row.original_title)==target)
+  for _,alt in ipairs(list(row.alt_titles)) do same=same or M.normalize(alt)==target end
+  if same and (not work.year or row.year==work.year) then
+   if found and found.id~=row.id then return nil,'multiple exact matches; choose a result manually' end
+   found=found or row
+  end
+ end
+ if found then return found end
+ return nil,'no exact title and year match; choose a result manually'
+end
 -- The authenticated desktop may submit public facts fetched with its private local token.
 -- Rebuild a bounded, typed record before touching SQLite; never accept a credential or URL verbatim.
 function M.validateFacts(raw,kind)
