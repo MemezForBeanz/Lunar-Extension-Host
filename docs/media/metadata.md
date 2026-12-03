@@ -26,22 +26,22 @@ In Settings > Lunar Media, choose **Optional metadata provider**, enter your own
 password field and choose **Save local credential**. TVDB's PIN is needed only for applicable keys.
 **Remove local credential** deletes the selected provider credential from this installation.
 
-Credentials use `ctx:setSecret` and this computer's system secret store. They never go to another
-media server, catalog, relay or artwork CDN. TMDB uses its read access token, not the short v3 key.
-TVDB credentials go in the direct provider login body; its session token stays in memory. Password
-fields clear after saving and are never prefilled. The updated host HTTP client refuses cross-origin
-redirects for credential-bearing requests. Update/rebuild the host for this redirect protection;
-older host versions do not enforce the new policy.
+Credentials use `ctx:setSecret` and this computer's system secret store. When a media server is
+connected, saving a TMDB credential also provisions that authenticated server so its background
+matcher can use TMDB; the credential is not stored in catalog rows or sent to artwork CDNs. TMDB
+uses its read access token, not the short v3 key. TVDB credentials go in the direct provider login
+body; its session token stays in memory. Password fields clear after saving and are never prefilled.
+The updated host HTTP client refuses cross-origin redirects for credential-bearing requests. Update/
+rebuild the host for this redirect protection; older host versions do not enforce the new policy.
 
 Open **Metadata** to search movies, shows or anime and load details without a server. On a library
 title, **Fix match** uses the same local client. Selecting a result sends only bounded, typed public
 facts to the authenticated server. The desktop's provider credential stays on the desktop.
 
-Headless automatic matching uses Cinemeta for movies and TVmaze for shows, without credentials.
-Provider identity is retained for later refreshes. A title manually matched to an optional provider
-needs a desktop refresh with that credential or a separately provisioned server credential. Desktop
-secrets are never copied automatically. A personal headless TMDB token can still be supplied via
-`LUNAR_TMDB_TOKEN` or that server's own secret store; this does not change keyless defaults.
+Headless automatic matching uses a configured TMDB token first, then Cinemeta for movies or TVmaze
+for shows and the other keyless fallbacks. Without a configured server token, it remains keyless.
+Provider identity is retained for later refreshes. A personal headless TMDB token can also be
+supplied via `LUNAR_TMDB_TOKEN` or that server's own secret store.
 
 ## Matching and persistence
 

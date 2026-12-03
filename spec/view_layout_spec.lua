@@ -16,9 +16,11 @@ local function fixture(saved, enabled)
 		return { setReveal = function(self, v) self.reveal = v end }
 	end
 	local rail, status, terminal = bar(), bar(), { setHeight = function(self, v) self.height = v end }
+	local title, edges = bar(), {}
 	local layout = Layout.new({ iup = iup, root = {}, settings = settings, motion = director,
-		rail = rail, status = status, terminal = terminal })
-	return layout, director, clock, rail, status, terminal, settings
+		rail = rail, status = status, terminal = terminal, title = title,
+		edges = function(v) edges.shown = v end })
+	return layout, director, clock, rail, status, terminal, settings, title, edges
 end
 
 describe("view layout", function()
@@ -73,6 +75,43 @@ describe("view layout", function()
 		layout:toggleBars(); assert.equal(0, rail.reveal); assert.equal(0, status.reveal)
 		layout:toggleTerminal(); assert.equal(260, terminal.height)
 		layout:toggleBars(); assert.equal(1, rail.reveal)
+	end)
+	it("fullscreen slides the whole shell away with the page's own parts, and saves nothing", function()
+		local layout, dir, clock, rail, status, terminal, settings, title, edges =
+			fixture({ terminal_open = true, terminal_height = 300 })
+		local page, done = {}, false
+		layout:setImmersive(true, { on_frame = function(v) page[#page + 1] = v end, on_done = function() done = true end })
+		assert.is_true(layout:immersive())
+		clock.time = 0.07; dir:tick()
+		assert.is_true(title.reveal > 0 and title.reveal < 1)
+		assert.equal(title.reveal, rail.reveal); assert.equal(title.reveal, status.reveal)
+		assert.equal(title.reveal, edges.shown)
+		assert.equal(math.floor(300 * title.reveal * 1000), math.floor(terminal.height * 1000))
+		assert.equal(1 - title.reveal, page[#page])
+		clock.time = 2; dir:tick()
+		assert.equal(0, title.reveal); assert.equal(0, rail.reveal); assert.equal(0, status.reveal)
+		assert.equal(0, terminal.height); assert.equal(1, page[#page]); assert.is_true(done)
+		assert.is_nil(settings.values.view_bars_visible); assert.is_true(settings.values.terminal_open)
+		assert.is_true(layout:barsVisible()); assert.is_true(layout:terminalVisible())
+
+		layout:setImmersive(false, { on_frame = function(v) page[#page + 1] = v end })
+		clock.time = 4; dir:tick()
+		assert.equal(1, title.reveal); assert.equal(1, rail.reveal); assert.equal(300, terminal.height)
+		assert.equal(0, page[#page]); assert.is_false(layout:immersive())
+	end)
+	it("leaves hidden bars hidden when fullscreen ends", function()
+		local layout, dir, clock, rail, _, _, _, title = fixture({ view_bars_visible = false })
+		layout:setImmersive(true); clock.time = 2; dir:tick()
+		layout:setImmersive(false); clock.time = 4; dir:tick()
+		assert.equal(1, title.reveal); assert.equal(0, rail.reveal)
+	end)
+	it("fullscreens at once with motion off", function()
+		local layout, _, _, rail, _, _, _, title = fixture(nil, false)
+		local page
+		layout:setImmersive(true, { on_frame = function(v) page = v end })
+		assert.equal(0, title.reveal); assert.equal(0, rail.reveal); assert.equal(1, page)
+		layout:setImmersive(false, { on_frame = function(v) page = v end })
+		assert.equal(1, title.reveal); assert.equal(1, rail.reveal); assert.equal(0, page)
 	end)
 	it("dragging cancels the reveal and saves only on release", function()
 		local layout, dir, clock, _, _, terminal, settings = fixture()

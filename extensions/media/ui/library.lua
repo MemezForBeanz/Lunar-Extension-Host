@@ -495,7 +495,7 @@ function M.new(ctx, opts)
 			if opts.on_mark then opts.on_mark(item, watched) end
 			api.repaintArt()
 		end,
-		load_seasons = opts.load_seasons, decide = opts.decide,
+		load_seasons = opts.load_seasons, decide = opts.decide, enrich = opts.enrich,
 		pool = function()
 			local all = {}
 			for _, film in ipairs(films) do all[#all + 1] = film end

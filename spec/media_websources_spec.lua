@@ -87,6 +87,19 @@ describe('website source adapters', function()
   assert.equal('video-page',result.items[1].source_id)
   assert.equal('https://video.example/watch',result.items[1].source_url)
  end)
+ it('keeps a WebPage entry description and image while ignoring its name', function()
+  local result=Web.parse([[<title>Space</title><script type="application/ld+json">{"@type":"WebPage","name":"Video Site","description":"A long space journey.","image":"/space.jpg"}</script>]],
+   'https://video.example/watch',provider('video-page'))
+  assert.equal('Space',result.title)
+  assert.equal('A long space journey.',result.overview)
+  assert.equal('https://video.example/space.jpg',result.poster_url)
+ end)
+ it('drops every trailing WCO quality badge from episode names', function()
+  local result=Web.parse([[<a href="/space-episode-3">Space Episode 3 FullHD SD</a><a href="/space-episode-4">Space Episode 4 HD SD</a>]],
+   'https://www.wco.tv/',provider('wco'))
+  assert.equal('Space Episode 3',result.items[1].title)
+  assert.equal('Space Episode 4',result.items[2].title)
+ end)
  it('requests the public episode API without executing page scripts', function()
   local result = Web.parse([[<meta property='og:title' content='Watch Space - 9anime'><section class='block_area-episodes' data-series='12'></section>]],
    'https://9anime.or.at/anime/space/', provider('9anime'), '', true)
@@ -129,5 +142,83 @@ describe('website source adapters', function()
  it('does not mistake a player help message for an unavailable video', function()
   assert.is_falsy(Web.unavailable('<title>Space</title><p>If video not available, choose another server.</p>'))
   assert.is_truthy(Web.unavailable('<h1>Video Not Available</h1><p>Contact support.</p>'))
+ end)
+ it('resolves MegaPlay signed playlist tokens before extractor fallback', function()
+  local html=[[<script>window.MP_CFG={"qualities":{"720p":"signed token+/="},"defaultQuality":"720p","proxyBase":"https://megaplays.se/api/playlist.php?t=","malRef":""};</script>]]
+  assert.equal('https://megaplays.se/api/playlist.php?t=signed%20token%2B%2F%3D',
+   Web.stream(html,'https://megaplays.se/stream/s-2/819500/sub'))
+ end)
+ it('rejects a MegaPlay playlist endpoint on another origin', function()
+  local html=[[<script>window.MP_CFG={"qualities":{"720p":"token"},"defaultQuality":"720p","proxyBase":"https://example.com/playlist?t="};</script>]]
+  assert.is_nil(Web.stream(html,'https://megaplays.se/stream/s-2/819500/sub'))
+ end)
+ it('pages and searches KissAnime through addresses that answer directly', function()
+  assert.equal('https://kissanime.tv.in/AnimeList', Web.request(provider('kissanime'), '', 1).url)
+  assert.equal('https://kissanime.tv.in/AnimeList?page=3', Web.request(provider('kissanime'), '', 3).url)
+  assert.equal('https://kissanime.tv.in/Search/Anime?keyword=one%20piece', Web.request(provider('kissanime'), 'one piece', 1).url)
+ end)
+ it('searches WCO series through its form post', function()
+  local request=Web.request(provider('wco'), 'naruto', 1)
+  assert.equal('https://www.wco.tv/search', request.url)
+  assert.equal('POST', request.method)
+  assert.equal('catara=naruto&konuara=series', request.body)
+ end)
+ it('decodes the WCO player script and follows its embed chain to the CDN', function()
+  local mime=require('mime')
+  local hidden='<iframe src="https://embed.wcostream.com/inc/embed/index.php?file=a.flv&h=1">'
+  local values={}
+  for i=1,#hidden do values[#values+1]='"'..mime.b64('ab'..(hidden:byte(i)+5000)..'cd')..'"' end
+  local page='<script>var x = ""; var list = ['..table.concat(values,', ')..
+   ']; list.forEach(function f(value) { x += String.fromCharCode(parseInt(atob(value).replace(/\\D/g,\'\')) - 5000); } ); document.write(x);</script>'
+  local step=Web.next(page,'https://www.wco.tv/show-episode-1')
+  assert.equal('https://embed.wcostream.com/inc/embed/index.php?file=a.flv&h=1', step.url)
+  assert.equal('https://www.wco.tv/show-episode-1', step.headers.Referer)
+  step=Web.next('<script>var base = "https://embed.wcostream.com/inc/embed/video-js.php";</script>',
+   'https://embed.wcostream.com/inc/embed/index.php?file=a.flv&h=1')
+  assert.equal('https://embed.wcostream.com/inc/embed/video-js.php?file=a.flv&h=1', step.url)
+  local player='https://embed.wcostream.com/inc/embed/video-js.php?file=a.flv&h=1'
+  step=Web.next('$.getJSON("/inc/embed/getvidlink.php?v=cizgi/a.mp4&embed=cizgi", function(r){})',player)
+  assert.equal('https://embed.wcostream.com/inc/embed/getvidlink.php?v=cizgi/a.mp4&embed=cizgi', step.url)
+  assert.equal('XMLHttpRequest', step.headers['X-Requested-With'])
+  step=Web.next('{"enc":"abc_-1","server":"https://cdn.wcostream.com","hd":"","fhd":""}',step.url,player)
+  assert.equal('https://cdn.wcostream.com/getvid?evid=abc_-1', step.stream)
+  assert.same({'Referer: https://embed.wcostream.com/'}, step.headers)
+  assert.is_nil(Web.next('{"enc":"abc","server":"https://elsewhere.example"}','https://embed.wcostream.com/x'))
+ end)
+ it('lists only a WCO title\'s own episodes with names and seasons', function()
+  local html=[[<title>Space</title><a href="/other-show-episode-4">Other Show Episode 4</a>
+   <div id="episodeList"><a href="/space-season-2-episode-3-the-moon" class="dark-episode-item" data-season="s2-0"><span>Season 2 Episode 3 The Moon</span><span>HD</span><span>SD</span></a>
+   <a href="/space-episode-1-launch" class="dark-episode-item" data-season="s1-0"><span>Episode 1 Launch</span></a></div>]]
+  local result=Web.parse(html,'https://www.wco.tv/anime/space',provider('wco'),'',true)
+  assert.equal(2,#result.items)
+  assert.equal('Episode 1: Launch',result.items[1].title)
+  assert.equal(2,result.items[2].season)
+  assert.equal(3,result.items[2].episode)
+  assert.equal('Episode 3: The Moon',result.items[2].title)
+ end)
+ it('reads KissAnime tooltip posters and its episode table', function()
+  local list=[[<td title='&lt;img src=&quot;/img/240/space.webp&quot; /&gt;&lt;p&gt; A trip. &lt;/p&gt;'>
+   <a href="/Anime/Space">Space</a></td><td><a href="/Anime/Space/Episode-002?id=9">Episode 002</a></td>]]
+  local result=Web.parse(list,'https://kissanime.tv.in/AnimeList',provider('kissanime'))
+  assert.equal(1,#result.items)
+  assert.equal('https://kissanime.tv.in/img/240/space.webp',result.items[1].poster_url)
+  assert.equal('A trip.',result.items[1].overview)
+  local page=[[<script type="application/ld+json">{"@type":"WebSite","name":"KissAnime"}</script>
+   <a Class="bigChar" href="/Anime/Space-Movie">Space Movie (Sub)</a><a href="/Anime/Unrelated/Episode-001?id=1">Sidebar</a>
+   <table class="listing"><tr><td><a href="/Anime/Space-Movie/Movie?id=5">Space Movie (Sub) Movie</a></td></tr></table>]]
+  result=Web.parse(page,'https://kissanime.tv.in/Anime/Space-Movie',provider('kissanime'),'',true)
+  assert.equal('Space Movie',result.title)
+  assert.equal(1,#result.items)
+  assert.equal('Space Movie',result.items[1].title)
+  assert.equal('https://kissanime.tv.in/Anime/Space-Movie/Movie?id=5',result.items[1].url)
+ end)
+ it('explains premium-only videos', function()
+  assert.truthy(Web.restricted('<h2>This Video Is for Premium Users</h2>'))
+  assert.is_nil(Web.restricted('<h2>Episode 1</h2>'))
+ end)
+ it('cleans site decoration from titles used for metadata matching', function()
+  assert.equal('Naruto: Shippuuden Movie 1',Web.clean_title('Naruto: Shippuuden Movie 1 (Sub)'))
+  assert.equal('Space',Web.clean_title('Space - Watch Online Free - KissAnime'))
+  assert.equal('Space',Web.clean_title('Space English Dubbed'))
  end)
 end)

@@ -150,9 +150,13 @@ function M.new(ctx, opts)
 	iup.SetAttribute(mute_button, "RASTERSIZE", "32x32")
 	tools[#tools + 1] = mute_button
 
-	local fullscreen = Fullscreen.new({
-		iup = iup, dialog = ctx.dialog, tabs = ctx.tabs, context = ctx, owner = opts.owner,
-	})
+	local immersive          -- moves the page's own parts with fullscreen; set once they exist
+	local fullscreen_opts = {
+		iup = iup, dialog = ctx.dialog, context = ctx, owner = opts.owner,
+		page = nil,              -- filled in below, once the page widget exists
+		on_frame = function(hidden) if immersive then immersive(hidden) end end,
+	}
+	local fullscreen = Fullscreen.new(fullscreen_opts)
 
 	local time = iup.flatlabel({ TITLE = clock(position) .. " / " .. clock(duration), THEMEROLE = "reading" })
 	local left_side = iup.hbox({ time, iup.fill({}), ALIGNMENT = "ACENTER", RASTERSIZE = SIDE_WIDTH .. "x" })
@@ -227,14 +231,15 @@ function M.new(ctx, opts)
 	local below = iup.fill({})
 	local words = iup.vbox({ eyebrow, title, meta, overview, GAP = L.gap(1), MARGIN = BAR_INSET .. "x0", EXPAND = "HORIZONTAL" })
 	local poster = iup.vbox({ iup.fill({}), art.widget, iup.fill({}), MARGIN = "0x0", EXPAND = "VERTICAL" })
-	local card = iup.flatframe({
-		iup.hbox({ poster,
-			iup.vbox({ screen, words, transport, below, GAP = COLUMN_GAP, MARGIN = "0x0", EXPAND = "YES" }),
-			GAP = ART_GAP, MARGIN = CARD_INSET .. "x" .. CARD_INSET, EXPAND = "YES" }),
-		TITLE = "", THEMEROLE = "settingscard", MARGIN = "0x0", EXPAND = "YES",
-	})
+	-- Everything under the picture, in one box so fullscreen can fold it away below the screen.
+	-- It grows only through `below`, as the column did, so a playing film keeps all the height.
+	local controls = iup.vbox({ words, transport, below, GAP = COLUMN_GAP, MARGIN = "0x0", EXPAND = "YES" })
+	local column = iup.vbox({ screen, controls, GAP = COLUMN_GAP, MARGIN = "0x0", EXPAND = "YES" })
+	local card_body = iup.hbox({ poster, column, GAP = ART_GAP, MARGIN = CARD_INSET .. "x" .. CARD_INSET, EXPAND = "YES" })
+	local card = iup.flatframe({ card_body, TITLE = "", THEMEROLE = "settingscard", MARGIN = "0x0", EXPAND = "YES" })
 	local stage = iup.vbox({ requirements.widget, card, GAP = L.gap(4), MARGIN = "0x0", EXPAND = "YES" })
 	api.widget = iup.hbox({ stage, rail, GAP = RAIL_GAP, MARGIN = PAGE_EDGE .. "x" .. PAGE_EDGE, EXPAND = "YES" })
+	fullscreen_opts.page = api.widget
 	Kit.show(iup, requirements.widget, requirements.blocker ~= nil, bar.widget)
 	Kit.show(iup, overview, (sample.overview or "") ~= "", bar.widget)
 	Kit.show(iup, poster, opts.art ~= nil, bar.widget)
@@ -249,8 +254,12 @@ function M.new(ctx, opts)
 	local in_film = false      -- a film is on the screen, so poster and big title have stepped aside
 	local card_room            -- the card's inside width, from the page's
 	local fitted_height, fitted_room
+	local hidden = 0           -- how far fullscreen has folded the page away, 0 to 1
+	local fit_width            -- the last width the page was fitted to
 
 	function api.fit(width)
+		fit_width = width
+		if hidden > 0 then return end   -- fullscreen owns the layout until it ends
 		local with_rail = width >= RAIL_PAGE
 		Kit.show(iup, rail, with_rail, bar.widget)
 		card_room = width - 2 * PAGE_EDGE - 2 * CARD_INSET - (with_rail and L.SIDE.narrow + RAIL_GAP or 0)
@@ -264,7 +273,7 @@ function M.new(ctx, opts)
 	-- The poster takes the height the card really has, measured after layout, and leaves the words
 	-- their room. Where it can't do both it goes, because the controls matter more.
 	local function fit_art()
-		if in_film or not opts.art then return end
+		if in_film or not opts.art or hidden > 0 then return end
 		local height = tonumber((iup.GetAttribute(card, "RASTERSIZE") or ""):match("x(%d+)$"))
 		if not height or height < 200 or (height == fitted_height and card_room == fitted_room) then return end
 		fitted_height, fitted_room = height, card_room
@@ -280,6 +289,56 @@ function M.new(ctx, opts)
 			iup.SetAttribute(art.widget, "RASTERSIZE", L.size(wide + ART_EDGE, math.floor(wide * 3 / 2) + ART_EDGE))
 		end
 		iup.Refresh(api.widget)
+	end
+
+	-- Fullscreen: the margins, the rail and the controls fold away with the shell, frame by
+	-- frame, until the picture is all that is left. Each part is clamped rather than resized,
+	-- so what is still showing keeps its own layout; the rail slides off the right edge and
+	-- the controls off the bottom, where the window clips them.
+	local folded               -- natural sizes, measured when folding starts
+	local function size_of(widget)
+		local w, h = (iup.GetAttribute(widget, "RASTERSIZE") or ""):match("^(%d+)x(%d+)$")
+		return tonumber(w) or 0, tonumber(h) or 0
+	end
+	local function clamp(widget, w, h)
+		iup.SetAttribute(widget, "MAXSIZE", (w or 65535) .. "x" .. (h or 65535))
+		local gone = (w and w <= 0) or (h and h <= 0)
+		iup.SetAttribute(widget, "FLOATING", gone and "YES" or "NO")
+		iup.SetAttribute(widget, "VISIBLE", gone and "NO" or "YES")
+	end
+	immersive = function(value)
+		local was = hidden
+		hidden = math.max(0, math.min(1, value))
+		local shown = 1 - hidden
+		if was == 0 and hidden > 0 then
+			local rail_on = iup.GetAttribute(rail, "FLOATING") ~= "YES"
+			folded = { rail = rail_on and (size_of(rail)) or 0, controls = select(2, size_of(controls)) }
+			Kit.show(iup, requirements.widget, false)
+			if not in_film then Kit.show(iup, poster, false) end
+		end
+		if not folded then return end
+		local function px(n) return math.floor(n * shown + 0.5) end
+		iup.SetAttribute(api.widget, "MARGIN", px(PAGE_EDGE) .. "x" .. px(PAGE_EDGE))
+		iup.SetAttribute(api.widget, "GAP", tostring(folded.rail > 0 and px(RAIL_GAP) or 0))
+		iup.SetAttribute(card_body, "MARGIN", px(CARD_INSET) .. "x" .. px(CARD_INSET))
+		iup.SetAttribute(column, "GAP", tostring(px(COLUMN_GAP)))
+		if folded.rail > 0 then clamp(rail, px(folded.rail), nil) end
+		clamp(controls, nil, px(folded.controls))
+		if hidden == 0 then
+			-- Back to normal: let go of every clamp and lay the page out as it was.
+			folded = nil
+			-- The page's own gap, even if the rail was hidden going in: fit may show it now.
+			iup.SetAttribute(api.widget, "GAP", tostring(RAIL_GAP))
+			for _, widget in ipairs({ rail, controls }) do
+				iup.SetAttribute(widget, "MAXSIZE", nil)
+				iup.SetAttribute(widget, "FLOATING", "NO")
+				iup.ResetAttribute(widget, "VISIBLE")
+			end
+			Kit.show(iup, requirements.widget, requirements.blocker ~= nil, bar.widget)
+			if not in_film then Kit.show(iup, poster, opts.art ~= nil, bar.widget) end
+			fitted_height = nil
+			if fit_width then api.fit(fit_width) end
+		end
 	end
 
 	-- The card wears the art's colour, or the title's until there is art to read.
@@ -437,6 +496,9 @@ function M.new(ctx, opts)
 	function api.pause()
 		if playing then toggle_playing() end
 	end
+
+	function api.isFullscreen() return fullscreen.active() end
+	function api.exitFullscreen() return fullscreen.close() end
 
 	function api.toggleFullscreen()
 		local ok, why = fullscreen.toggle()

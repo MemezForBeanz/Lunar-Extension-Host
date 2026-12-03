@@ -133,14 +133,19 @@ function M.new(ctx,opts)
  local open=Kit.button(iup,{title='Open page / episodes',role='actionbutton',action=function()
   if provider and selected and selected.is_page then search({provider=provider.id,url=selected.url,details=true},true) end
  end})
+ local destination=iup.list({DROPDOWN='YES',EXPAND='HORIZONTAL',VISIBLECOLUMNS=24})
  save=Kit.button(iup,{title='Stream from source',icon='add',role='actionbutton',action=function()
   if not selected or not current or not opts.on_import then return end
   local job,key=current.id,selected.key
+  -- Saved into the chosen library, a title joins the copies already there once metadata names it.
+  local library=libraries[tonumber(iup.GetAttribute(destination,'VALUE') or '0')]
   opts.on_import(job,key,function(answer,why)
-   Kit.setStatus(iup,status,answer and 'ok' or 'error',answer and (answer.syncing and 'Series saved. Its episodes are being fetched on the server.' or 'Saved to your library.') or why)
-  end)
+   local where=library and library.name or 'your library'
+   Kit.setStatus(iup,status,answer and 'ok' or 'error',answer and (answer.syncing and
+    ('Series saved to '..where..'. Its episodes are being fetched, and join any copies already there.') or
+    ('Saved to '..where..'. It joins any other copies of the same title.')) or why)
+  end,library and library.id or nil)
  end})
- local destination=iup.list({DROPDOWN='YES',EXPAND='HORIZONTAL',VISIBLECOLUMNS=24})
  local function set_libraries(next_libraries)
   local old=tonumber(iup.GetAttribute(destination,'VALUE') or '0')
   local old_id=libraries[old or 0] and libraries[old].id
@@ -193,7 +198,7 @@ function M.new(ctx,opts)
  local next_page=Kit.button(iup,{title='Next page',role='actionbutton',action=function()
   if provider and current and current.result.has_more then search({provider=provider.id,query=query:value(),page=(current.result.page or 1)+1},true) end
  end})
- local choices=iup.vbox({save,destination,download,GAP=L.gap(3),EXPAND='HORIZONTAL'})
+ local choices=iup.vbox({destination,save,download,GAP=L.gap(3),EXPAND='HORIZONTAL'})
  Kit.show(iup,choices,false,status)
  add_menu=Kit.disclosure(iup,{title='Add to library',on_change=function(on) Kit.show(iup,choices,on,status) end})
  local empty=Kit.button(iup,{title='Connect',action=function() if opts.on_connect then opts.on_connect() end end})

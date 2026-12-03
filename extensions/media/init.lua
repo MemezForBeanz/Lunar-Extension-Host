@@ -160,6 +160,7 @@ function M:_enrich(item, done)
 		if not detail then return end
 		item.detailed = true
 		Client.applyDetail(item, detail)
+		Client.expandCopies(item, detail)
 		done()
 	end)
 end
@@ -222,7 +223,22 @@ function M:_play_copy()
 	local item = entry.item or entry
 	self.client:detail(item.id, function(detail, why)
 		if not detail then return self:_copy_failed(why) end
-		Client.applyDetail(item, detail)
+		if self.attempt ~= try then return end
+		-- A title kept on disk and saved from websites has a file for each; each is a copy to
+		-- try in turn, starting with the source the person picked.
+		if entry.file_id == nil then
+			local files = Client.fileCopies(detail, try.prefer)
+			-- Even one copy is named by its file, so an offline file before it isn't chosen.
+			if #files > 0 then
+				table.remove(try.copies, try.index)
+				for offset, copy in ipairs(files) do
+					copy.item = item
+					table.insert(try.copies, try.index + offset - 1, copy)
+				end
+				entry = try.copies[try.index]
+			end
+		end
+		Client.applyDetail(item, detail, entry.file_id)
 		if not item.file_id then return self:_copy_failed("this item has no file to play") end
 		if item.offline then return self:_copy_failed("this file is offline") end
 		if item.is_remote then
@@ -279,12 +295,36 @@ function M:_start_remote(item, answer)
 	self.ctx:focusTab(self, NOW_PLAYING_TAB)
 end
 
-function M:_play(item, queue)
+--- Play a title, trying its copies until one works.
+-- @tparam table item
+-- @tparam[opt] table queue what plays after it
+-- @tparam[opt] table choice `file_id` for one chosen copy, or `source` for the source to prefer;
+--   a source preference carries on through the queue
+function M:_play(item, queue, choice)
 	self.queue = queue or {}
 	if not self.client then
 		return self:_notify("Connect a server to play media", "Add its address and token in Settings under Lunar Media.")
 	end
-	self.attempt = { copies = item.copy_list or { { item = item } }, index = 1 }
+	choice = choice or {}
+	self.prefer = choice.source
+	local copies = {}
+	for _, entry in ipairs(item.copy_list or { { item = item } }) do copies[#copies + 1] = entry end
+	if choice.file_id ~= nil then
+		for i, entry in ipairs(copies) do
+			if entry.file_id == choice.file_id then table.remove(copies, i); break end
+		end
+		table.insert(copies, 1, { item = item, file_id = choice.file_id })
+	end
+	if choice.source ~= nil then
+		local preferred, others = {}, {}
+		for _, entry in ipairs(copies) do
+			local list = (entry.source == choice.source) and preferred or others
+			list[#list + 1] = entry
+		end
+		copies = preferred
+		for _, entry in ipairs(others) do copies[#copies + 1] = entry end
+	end
+	self.attempt = { copies = copies, index = 1, prefer = choice.source }
 	self:_play_copy()
 end
 
@@ -340,6 +380,13 @@ function M:_settings()
 		if saved and provider=='tvdb' then
 			if pin.value~='' then saved,why=ctx:setSecret(self,'tvdb_pin',pin.value) else ctx:deleteSecret(self,'tvdb_pin') end
 			self.metadata_client.tvdb_token=nil
+		end
+		if saved and provider=='tmdb' and self.client then
+			self.client:configureMetadata(value, function(_, server_why)
+				if server_why then
+					self:_notify('Saved locally, but server metadata is not configured',server_why,'warning')
+				end
+			end)
 		end
 		pin.value='';self.metadata_client.blocked[provider]=nil
 		self:_notify(saved and 'Credential saved locally' or 'Could not save credential',why,saved and 'info' or 'error')
@@ -397,7 +444,7 @@ function M:register(ctx)
 	self.now_playing.on_finished = function()
 		local upcoming = self.queue or {}
 		local following = table.remove(upcoming, 1)
-		if following then self:_play(following, upcoming) end
+		if following then self:_play(following, upcoming, { source = self.prefer }) end
 	end
 	self.dock.refresh()
 	self.library = library.new(ctx, {
@@ -405,7 +452,7 @@ function M:register(ctx)
 		on_metadata_changed = function() self:connect(true) end,
 		on_sources = function() ctx:focusTab(self, 3) end,
 		model = model, cache = self.cache, art_of = art_of, backdrop_of = backdrop_of, owner = self,
-		on_play = function(item, queue) self:_play(item, queue) end,
+		on_play = function(item, queue, choice) self:_play(item, queue, choice) end,
 		enrich = function(item, done) self:_enrich(item, done) end,
 		on_save_collection = function(entry) self:_save_collection(entry) end,
 		on_mark = function(item, watched) self:_mark(item, watched) end,
@@ -437,12 +484,12 @@ function M:register(ctx)
 			if not self.client then return done(nil, "The server is disconnected.") end
 			self.client:discovery(id, done)
 		end,
-		on_import = function(id, key, done)
+		on_import = function(id, key, done, library_id)
 			if not self.client then return done(nil, "Connect a server first.") end
 			self.client:importDiscovery(id, key, function(answer, why)
 				done(answer, why)
 				if answer then self:connect() end
-			end)
+			end, library_id)
 		end,
 		on_download = function(id, key, library_id, done)
 			if not self.client then return done(nil, "Connect a server first.") end
@@ -476,7 +523,10 @@ function M:register(ctx)
 	ctx:fitPage(self.library.widget, self.library.fit)
 	ctx:fitPage(self.now_playing.widget, self.now_playing.fit)
 	ctx:onTabChange(function(page)
-		self.dock.setAway(page ~= nil and ctx.iup.GetAttribute(page, "TABTITLE") == NOW_PLAYING_TITLE)
+		local here = page ~= nil and ctx.iup.GetAttribute(page, "TABTITLE") == NOW_PLAYING_TITLE
+		-- Fullscreen belongs to the film: going to another tab brings the window back.
+		if not here and self.now_playing.isFullscreen and self.now_playing.isFullscreen() then self.now_playing.exitFullscreen() end
+		self.dock.setAway(here)
 	end, self)
 	-- A film can't be watched in a hidden window. Sound alone is fine, but nobody asked for it.
 	ctx:onWindow(function(state)

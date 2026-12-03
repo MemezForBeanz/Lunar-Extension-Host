@@ -59,7 +59,7 @@ end
 -- @tparam table rect `{ left, top, right, bottom }`
 -- @treturn string what it did: `"same"`, `"sized"`, `"clamped"` or `"remaximized"`
 function MonitorFit:apply(rect)
-	if not rect then return "same" end
+	if not rect or self._suspended then return "same" end
 	if desktop.rectEq(self.applied, rect) then return "same" end
 	self.applied = rect
 	local iup, dlg = self._iup, self._dialog
@@ -87,6 +87,36 @@ function MonitorFit:apply(rect)
 	end
 	pcall(iup.SetAttribute, dlg, "RASTERSIZE", math.min(cur_w or fit.work_w, fit.work_w) .. "x" .. fit.work_h)
 	return "clamped"
+end
+
+--- Stop fitting while the window is fullscreen, where it covers the whole monitor and
+-- the taskbar on purpose: the ceiling would hold it short, and a move would "clamp" it.
+-- Lifts the ceiling on the way in and fits the window again on the way out.
+-- @tparam boolean on
+function MonitorFit:suspend(on)
+	on = on == true
+	if on == (self._suspended == true) then return end
+	local iup, dlg = self._iup, self._dialog
+	if on then
+		self._suspended = true
+		-- Kept for platforms where refit never applies a rectangle (no Win32 monitor query).
+		local ok, before = pcall(iup.GetAttribute, dlg, "MAXSIZE")
+		self._ceiling = ok and before or nil
+		pcall(iup.SetAttribute, dlg, "MAXSIZE", "65535x65535")
+	else
+		self._suspended = nil
+		local rect = self.applied
+		self.applied = nil
+		if rect then
+			local fit = desktop.windowFit(rect)
+			pcall(iup.SetAttribute, dlg, "MAXSIZE", fit.maxsize)
+			self.applied = rect
+		else
+			pcall(iup.SetAttribute, dlg, "MAXSIZE", self._ceiling)
+		end
+		self._ceiling = nil
+		self:refit()
+	end
 end
 
 --- Size the window for the monitor it is on now (asks MonitorFromWindow, not

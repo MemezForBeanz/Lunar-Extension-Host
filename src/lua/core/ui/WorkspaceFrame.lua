@@ -9,6 +9,19 @@
 -- @module core.ui.WorkspaceFrame
 local Reactor = require("core.ui.ThemeReactor")
 local Frame = {}
+Frame._bands = setmetatable({}, { __mode = "k" })
+
+--- Show part of the rounded edges: 1 is all of them, 0 none, for fullscreen.
+-- @tparam userdata widget what `wrap` returned
+-- @tparam number progress
+-- The bands and the glass sheet's insets shrink together, so fullscreen reaches the edges.
+-- The caller refreshes the layout (ViewLayout batches it with the rest of the shell).
+function Frame.setReveal(widget, progress)
+	local rec = Frame._bands[widget]
+	if not rec then return end
+	rec.progress = math.max(0, math.min(1, progress))
+	rec.fit()
+end
 
 local RADIUS = 12
 
@@ -108,18 +121,28 @@ function Frame.wrap(iup, child)
 	local widget = iup.hbox({ left, iup.vbox({ top, sheet, bottom, MARGIN = "0x0", GAP = "0", EXPAND = "YES" }), right,
 		MARGIN = "0x0", GAP = "0", EXPAND = "YES" })
 	local applied
+	local rec = { iup = iup, bands = bands, progress = 1 }
 	local function fit()
 		local m = Frame.metrics(iup)
-		local key = table.concat({ m.band, m.left, m.top, m.right, m.bottom }, ":")
+		local k = rec.progress
+		local function px(v) return math.floor(v * k + 0.5) end
+		local rows, l, t, r, b = px(m.band), px(m.left), px(m.top), px(m.right), px(m.bottom)
+		local key = table.concat({ rows, l, t, r, b }, ":")
 		if key == applied then return false end
 		applied = key
-		for _, canvas in ipairs(bands) do iup.SetAttribute(canvas, "RASTERSIZE", "x" .. m.band) end
-		iup.SetAttribute(left, "RASTERSIZE", m.left .. "x")
-		iup.SetAttribute(right, "RASTERSIZE", m.right .. "x")
-		iup.SetAttribute(top, "RASTERSIZE", "x" .. m.top)
-		iup.SetAttribute(bottom, "RASTERSIZE", "x" .. m.bottom)
+		for _, canvas in ipairs(bands) do
+			iup.SetAttribute(canvas, "FLOATING", rows == 0 and "YES" or "NO")
+			iup.SetAttribute(canvas, "VISIBLE", rows == 0 and "NO" or "YES")
+			iup.SetAttribute(canvas, "RASTERSIZE", "x" .. math.max(rows, 1))
+		end
+		iup.SetAttribute(left, "RASTERSIZE", l .. "x")
+		iup.SetAttribute(right, "RASTERSIZE", r .. "x")
+		iup.SetAttribute(top, "RASTERSIZE", "x" .. t)
+		iup.SetAttribute(bottom, "RASTERSIZE", "x" .. b)
 		return true
 	end
+	rec.fit = fit
+	Frame._bands[widget] = rec
 	fit()
 	fitters[widget] = function() if fit() then iup.Refresh(widget) end end
 	-- Keep the registered controller alive for exactly as long as its widget.

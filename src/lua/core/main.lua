@@ -530,8 +530,9 @@ host._dock_slot = dock_slot
 local terminal = require("core.ui.Terminal").new({ iup = iup, host = host, settings = settings_mgr,
 	extensions = ext_mgr, themes = theme_mgr, version = APP_VERSION })
 local workspace_body = iup.vbox({ pane_grid:widget(), terminal:widget(), MARGIN = "0x0", GAP = "0", EXPAND = "YES" })
+local workspace_frame = WorkspaceFrame.wrap(iup, workspace_body)
 local workspace = iup.hbox({ tool_rail:widget(),
-	iup.vbox({ WorkspaceFrame.wrap(iup, workspace_body), dock_box,
+	iup.vbox({ workspace_frame, dock_box,
 		MARGIN = "0x0", GAP = "0", EXPAND = "YES" }),
 	MARGIN = "0x0", GAP = "0", EXPAND = "YES" })
 status_bar:onFocus(function()
@@ -545,8 +546,18 @@ local content_box = iup.vbox({
 	MARGIN = L.margin(0),
 	GAP = "0",
 })
+-- The shell's share of the window, for fullscreen: all of it shown is 1.
+local shell_shown = 1
 local view_layout = require("core.ui.ViewLayout").new({ iup = iup, root = content_box, motion = motion_director,
-	settings = settings_mgr, rail = tool_rail, status = status_bar, terminal = terminal })
+	settings = settings_mgr, rail = tool_rail, status = status_bar, terminal = terminal, title = title_bar,
+	edges = function(shown)
+		shell_shown = shown
+		WorkspaceFrame.setReveal(workspace_frame, shown)
+		-- The whole dock goes, with the gaps the glass capsule keeps around it.
+		local dock_hidden = shown < 1
+		iup.SetAttribute(dock_box, "FLOATING", dock_hidden and "YES" or "NO")
+		iup.SetAttribute(dock_box, "VISIBLE", dock_hidden and "NO" or "YES")
+	end })
 terminal:setLayout(view_layout)
 -- The terminal stops where the panes' minimum begins (a pane keeps its page's minimum,
 -- an editor its few lines of code).
@@ -607,10 +618,10 @@ local function recalc_shell_budget(client_h)
 	if not client_h or client_h <= 0 then return false end
 	local status = status_bar:revealedHeight() or measured_height(status_bar:widget()) or 0
 	local bands = {
-		title = TitleBar.HEIGHT,
-		corners = WorkspaceFrame.verticalChrome(iup),
+		title = title_bar:revealedHeight(),
+		corners = math.floor(WorkspaceFrame.verticalChrome(iup) * shell_shown + 0.5),
 		status = status,
-		dock = measured_height(dock_box) or 0,
+		dock = shell_shown < 1 and 0 or (measured_height(dock_box) or 0),
 	}
 	local cap = ShellBudget.cap(client_h, bands)
 	shell_budget.bands, shell_budget.cap = bands, cap
@@ -1195,6 +1206,7 @@ tab_groups = TabGroups:new({
 		if tool_rail then tool_rail:refresh() end
 		host:_applyTabScopes()
 		refresh_shell_budget()
+		if host._immersive_check then host._immersive_check() end
 	end,
 	on_strip_created = function(strip) tab_order:install(strip) end,
 	on_new_group = function(strip)
@@ -1269,6 +1281,100 @@ local function show_view_state()
 end
 view_layout:onChange(show_view_state)
 show_view_state()
+
+-- Fullscreen for one page (HostAPI:setImmersive). The window takes the whole monitor at
+-- once, as the platform does it, and the shell slides away around the page on the motion
+-- director; leaving brings the window back first and the shell slides in after it.
+do
+	local WindowFullscreen = require("core.platform.fullscreen")
+	local current            -- { opts, strips = { [strip] = old SHOWTABS }, focused }
+	local function hide_strips(page)
+		local strips = {}
+		local cur = tab_groups:stripOf(page)
+		local guard = 0
+		while cur and guard < 32 do
+			local ok_class, class = pcall(iup.GetClassName, cur)
+			local ok, shown = pcall(iup.GetAttribute, cur, "SHOWTABS")
+			if ok_class and class == "flattabs" and ok and shown ~= "NO" then
+				strips[#strips + 1] = cur
+				iup.SetAttribute(cur, "SHOWTABS", "NO")
+			end
+			cur = tab_groups:stripOf(cur)
+			guard = guard + 1
+		end
+		return strips
+	end
+	local function show_strips(strips)
+		for _, strip in ipairs(strips or {}) do pcall(iup.SetAttribute, strip, "SHOWTABS", "YES") end
+	end
+	-- The page's pane fills the workspace and its tab strips go; the record says what to undo.
+	local function claim(page, record)
+		local strip = page and tab_groups:rootOf(page)
+		record.focused = strip and pane_grid:isSplit() and not pane_grid:isFocused()
+			and pane_grid:toggleFocus(strip) or false
+		record.strips = page and hide_strips(page) or {}
+	end
+	local function release(record)
+		show_strips(record.strips)
+		if record.focused then pane_grid:restoreFocus() end
+		record.strips, record.focused = {}, false
+	end
+	local handler
+	handler = function(on, opts)
+		if on then
+			local takeover = current and current.opts ~= opts
+				and (current.opts.page == nil or current.opts.page ~= opts.page)
+			if takeover then
+				-- Another page takes over: the first one puts its parts back and hears that it
+				-- is no longer fullscreen, and the shell follows the new page.
+				if current.opts.on_frame then pcall(current.opts.on_frame, 0) end
+				if current.opts.on_exit then pcall(current.opts.on_exit) end
+				release(current)
+				claim(opts.page, current)
+			end
+			if not current then
+				monitor_fit:suspend(true)
+				local ok, why = WindowFullscreen.set(iup, dlg, true)
+				if ok == nil then
+					monitor_fit:suspend(false)
+					return nil, why
+				end
+				current = { opts = opts }
+				claim(opts.page, current)
+				-- Escape always leaves, whichever page or pane has the keyboard.
+				current.escape = host:registerShortcut(iup.K_ESC, function()
+					local leaving = current and current.opts
+					handler(false)
+					if leaving and leaving.on_exit then pcall(leaving.on_exit) end
+				end)
+			else
+				current.opts = opts
+			end
+			host._immersive_state = true
+			view_layout:setImmersive(true, { on_frame = opts.on_frame })
+			return true
+		end
+		if not current then return false end
+		local was = current
+		current = nil
+		host._immersive_state = false
+		if was.escape then host:unregisterShortcut(was.escape) end
+		WindowFullscreen.set(iup, dlg, false)
+		monitor_fit:suspend(false)
+		release(was)
+		view_layout:setImmersive(false, { on_frame = was.opts.on_frame })
+		return true
+	end
+	host._immersive_handler = handler
+	-- A fullscreen page that closes takes fullscreen with it (TabGroups' on_change hears it).
+	host._immersive_check = function()
+		local page = current and current.opts.page
+		if not page or tab_groups:rootOf(page) then return end
+		local leaving = current.opts
+		handler(false)
+		if leaving.on_exit then pcall(leaving.on_exit) end
+	end
+end
 -- The button shows the mode on screen and says what a press will do, or why it can't.
 theme_mgr:onApply(function()
 	local theme = theme_mgr:activeTheme()

@@ -7,6 +7,7 @@ local Service = {}; Service.__index = Service
 M.MATCH_TTL = 30 * 24 * 3600
 M.NO_MATCH_TTL = 7 * 24 * 3600
 M.MAX_BYTES = 2 * 1024 * 1024
+M.FALLBACK = { show = { "tvmaze", "kitsu", "jikan", "cinemeta" }, movie = { "cinemeta", "kitsu", "jikan" } }
 
 function M.new(opts)
 	assert(opts.catalog and opts.http, "catalog and http are required")
@@ -38,7 +39,7 @@ end
 function Service:status()
 	local result = self.catalog:metadataStatus()
 	result.provider = self.provider or 'keyless'
-	result.configured = true
+	result.configured = self:_token() ~= nil
 	result.state = self.busy and 'working' or 'ready'
 	result.providers = self.client:providers()
 	result.error = self.last_error
@@ -111,12 +112,36 @@ function Service:tick()
 		end
 	end
 	if job.external_id then return self:_details(job, job.external_id, finish) end
-	self.client:search(self:_provider(job),job,nil,function(results,why,retry)
-		if not results then return finish(nil, why, retry) end
-		local picked, reason = metadb.pick(job, results)
-		if not picked then return finish(nil, reason, nil, true) end
-		self:_details(job, picked.id, finish)
-	end)
+	-- With no provider chosen, a title one keyless catalogue doesn't know (anime on TVmaze,
+	-- say) is looked up in the next before it is called unmatched.
+	local chain
+	if job.provider or self.provider then
+		chain = { self:_provider(job) }
+	else
+		chain = {}
+		if self:_token() then chain[#chain + 1] = 'tmdb' end
+		for _, provider in ipairs(M.FALLBACK[job.kind] or {}) do chain[#chain + 1] = provider end
+		if #chain == 0 then chain = { self:_provider(job) } end
+	end
+	local failure
+	local function try(index, reason)
+		local provider = chain[index]
+		if not provider then
+			if failure then return finish(nil, failure.why, failure.retry) end
+			return finish(nil, reason, nil, true)
+		end
+		self.client:search(provider, job, nil, function(results, why, retry)
+			if self.closed then return end
+			if not results then
+				failure = failure or { why = why, retry = retry }
+				return try(index + 1, reason)
+			end
+			local picked, problem = metadb.pick(job, results)
+			if not picked then return try(index + 1, reason or problem) end
+			self:_details(job, picked.id, finish, provider)
+		end)
+	end
+	try(1)
 end
 function Service:apply(work_id, facts)
 	local work=self.catalog:metadataWork(work_id)

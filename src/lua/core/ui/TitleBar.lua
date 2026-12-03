@@ -114,7 +114,7 @@ function TitleBar.new(opts)
 		iup.vbox({ iup.fill({}), self._groups, EXPAND = "VERTICALFREE" }),
 		ALIGNMENT = "ACENTER", GAP = tostring(GAP), MARGIN = SIDE_MARGIN .. "x0",
 	})
-	self._widget = iup.hbox({
+	self._bar = iup.hbox({
 		THEMEROLE = "titlebar_window",
 		-- The strut holds the bar's height: a box takes its height from its children.
 		iup.label({ TITLE = "", RASTERSIZE = "0x" .. TitleBar.HEIGHT }),
@@ -122,12 +122,34 @@ function TitleBar.new(opts)
 		ALIGNMENT = "ACENTER", EXPAND = "HORIZONTAL", GAP = "0",
 		MARGIN = "0x0",
 	})
+	-- Bottom-aligned in a box that can be shorter than the bar, so hiding slides the bar up
+	-- past the window's top edge, where the window clips it, and nothing spills onto the page.
+	self._widget = iup.hbox({ self._bar, ALIGNMENT = "ABOTTOM", EXPAND = "HORIZONTAL", GAP = "0", MARGIN = "0x0" })
 	return self
 end
 
 function TitleBar:widget() return self._widget end
 function TitleBar:commandWidget() return self._field end
 function TitleBar:onCommand(fn) self._on_command = fn end
+
+--- Show part of the bar: 1 is all of it, 0 none, for fullscreen.
+-- @tparam number progress
+function TitleBar:setReveal(progress)
+	local height = math.floor(TitleBar.HEIGHT * progress + 0.5)
+	if height == self._revealed then return end
+	self._revealed = height
+	local iup, widget = self._iup, self._widget
+	local full = height >= TitleBar.HEIGHT
+	iup.SetAttribute(widget, "FLOATING", height == 0 and "YES" or "NO")
+	iup.SetAttribute(widget, "VISIBLE", height == 0 and "NO" or "YES")
+	iup.SetAttribute(widget, "MINSIZE", full and nil or ("1x" .. height))
+	iup.SetAttribute(widget, "MAXSIZE", full and nil or ("65535x" .. height))
+	-- The caption is what drags and snaps the window, so it goes with the bar.
+	if self._frame_dialog then pcall(require("winframe").caption, self._frame_dialog, height) end
+end
+
+--- How much of the bar shows, in pixels.
+function TitleBar:revealedHeight() return self._revealed or TitleBar.HEIGHT end
 --- The top toolbar's mirror of the main tree.
 function TitleBar:groupStrip() return self._groups end
 -- The empty caption space belongs to the top toolbar as a drop destination too.
