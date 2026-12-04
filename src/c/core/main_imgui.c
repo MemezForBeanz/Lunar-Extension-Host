@@ -138,8 +138,15 @@ static int traceback(lua_State *L)
     return 1;
 }
 
+#include "pack_helper.h"
+
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
+    if (argc > 1 && (strcmp(argv[1], "--apply-org-pack") == 0 || strcmp(argv[1], "--org-pack-login") == 0)) {
+        return run_pack_helper(argc, argv, luaopen_lfs, luaopen_cjson);
+    }
+#endif
     if (argc > 1 && argv[1] && strcmp(argv[1], "--service") == 0) return run_service(argc, argv);
 
     /* The fonts bundled under assets/Themes (IBM Plex) are private to this process, as

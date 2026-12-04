@@ -97,6 +97,7 @@ end
 --   output has arrived for this many seconds (a grandchild may hold a stream open).
 -- @tparam[opt=10] number opts.drain_limit Finish this many seconds after exit
 --   regardless, ending anything still running; the result is marked `truncated`.
+-- @tparam[opt] number opts.timeout End the process tree if it runs this many seconds.
 -- @tparam[opt] table opts.process Process module (tests pass a fake); defaults to
 --   the native `process` module.
 -- @tparam[opt] function opts.now Clock in seconds (tests).
@@ -111,13 +112,15 @@ function M.start(opts)
 	})
 	if not proc then return nil, err end
 	-- Copy what the job needs; never keep opts (it may hold stdin or env secrets).
+	local now = opts.now or now_seconds
 	return setmetatable({
 		_proc = proc,
 		_on_event = opts.on_event,
 		_on_stderr = opts.on_stderr,
 		_on_protocol_error = opts.on_protocol_error,
 		_on_exit = opts.on_exit,
-		_now = opts.now or now_seconds,
+		_now = now,
+		_deadline = opts.timeout and now() + opts.timeout or nil,
 		_max_line = math.max(1, nonneg(opts.max_line, 1024 * 1024)),
 		_stderr_keep = nonneg(opts.stderr_keep, 64 * 1024),
 		_chunk = math.max(1, nonneg(opts.read_chunk, 64 * 1024)),
@@ -228,6 +231,12 @@ function Job:pump()
 		self._exit_code = self._proc:poll()
 		if self._exit_code ~= nil then self._exited_at = self._now() end
 	end
+	if self._exit_code == nil and self._deadline and self._now() >= self._deadline and not self._cancelled then
+		self._timed_out = true
+		self._proc:kill()
+		self:_finish()
+		return false
+	end
 	if self._exit_code ~= nil then
 		local t = self._now()
 		local drained = self._out.eof and self._err.eof
@@ -250,7 +259,9 @@ function Job:_finish(internal_error)
 
 	local status, summary
 	local result = self._result
-	if internal_error then
+	if self._timed_out then
+		status, summary = "failed", "Timed out"
+	elseif internal_error then
 		status, summary = "failed", "Internal error: " .. tostring(internal_error)
 	elseif self._cancelled then
 		status, summary = "cancelled", "Cancelled"
@@ -277,6 +288,7 @@ function Job:_finish(internal_error)
 		stderr_tail = self._stderr_tail,
 		protocol_errors = self._protocol_errors,
 		read_error = self._read_error,
+		timed_out = self._timed_out,
 		truncated = self._truncated,
 		callback_error = self._callback_error,
 	}

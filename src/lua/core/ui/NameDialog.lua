@@ -57,7 +57,7 @@ function NameDialog.Prompt(p)
 			ui.Label{ p.label or "Name:", font = FONT, role = "settingslabel" },
 			ui.Frame{ title = "", padding = L.px(1), grow = "x", role = "text",
 				ui.Input{ value = value, onChange = function(e) setValue(e.value) end, grow = "x", columns = 28,
-					font = FONT, border = false, role = "text",
+					font = FONT, border = false, role = "text", password = p.password,
 					-- selected on open, so typing replaces the pre-filled text
 					iup = { SELECTION = "ALL" } },
 			},
@@ -71,6 +71,8 @@ function NameDialog.Prompt(p)
 end
 
 --- Show the prompt and block until the user confirms or cancels.
+--
+-- `password = true` masks the entry and preserves surrounding whitespace.
 --
 -- **opts fields:**
 --
@@ -92,7 +94,8 @@ function NameDialog.show(opts)
 	for k, v in pairs(opts) do props[k] = v end
 	function props.finish(kind, text)
 		if kind == "confirm" then
-			text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+			text = tostring(text or "")
+			if not props.password then text = text:gsub("^%s+", ""):gsub("%s+$", "") end
 			result = (text ~= "") and text or nil
 		else
 			result = nil
