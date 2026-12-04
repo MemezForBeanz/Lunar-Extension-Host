@@ -122,9 +122,16 @@ static int run_service(int argc, char **argv)
     return code;
 }
 
+#include "pack_helper.h"
+
 /* IUP's Windows libiup.a provides WinMain which calls main(); POSIX enters here directly. */
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
+    if (argc > 1 && (strcmp(argv[1], "--apply-org-pack") == 0 || strcmp(argv[1], "--org-pack-login") == 0)) {
+        return run_pack_helper(argc, argv, luaopen_lfs, luaopen_cjson);
+    }
+#endif
     if (argc > 1 && argv[1] && strcmp(argv[1], "--service") == 0) {
         return run_service(argc, argv);
     }

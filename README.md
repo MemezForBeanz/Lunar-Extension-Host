@@ -78,6 +78,8 @@ A pack is a folder with a `profile.json` and the files it references:
   "schema": 1,
   "id": "acme",                              // must equal the folder name
   "name": "Acme Corp",
+  "version": 3,                              // optional integer, defaults to 0
+  "update": { "source": "https://tools.acme.example/packs/acme/" },
   "match": { "domains": ["acme.com"] },      // exact domain or a subdomain
   "tool_group": "Acme Tools",                 // tab group for the pack's tools (default: name)
   "brand": {
@@ -108,6 +110,24 @@ Administrators/SYSTEM (root on Linux) and must not be writable by anyone else.
 On a stock Windows install, users *can* create folders under `%ProgramData%`, so an
 installer must create `Lunar Extension Host` with admin-only permissions. Anything
 that fails the check is ignored, and Help > Window Diagnostics says why.
+
+**Install or update from a source on Windows.** Open **Install organization
+pack...** in Settings or the Ctrl+P command palette and enter the publisher's
+UNC share folder or HTTPS folder. Lunar shows the pack name and version before
+asking to restart and install. The restart requires administrator approval in
+Windows. If a share denies access, **Connect to <server>** lets you enter an
+account with share access and saves it in Windows Credential Manager.
+
+Lunar checks the selected, trusted pack's `update.source` at startup and every
+six hours. Use the update icon or **Check for Updates** in Ctrl+P to check now and
+install an available tools update. Linux pack installs and updates still use the
+organization's administrator install process. Packs in `LUNAR_PROFILE_DIR`
+do not use the updater.
+
+**Publish a pack.** Put `pack.json` and the immutable `<id>-<version>.zip` it
+identifies in the same folder. Write access to this source means code execution
+on every machine that installs the pack. Grant write access only to the pack
+owner. [Publisher metadata and the trust model](docs/trust-model.md#publishing-updates)
 
 **Which pack applies**, first match wins:
 

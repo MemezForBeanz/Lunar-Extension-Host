@@ -716,6 +716,9 @@ add_custom_target(sync_runtime ALL
 # LunarCLI also embeds the Lua tree (main_cli.c includes lua_bundle.h for the
 # headless host), so the bundle must be generated first.
 add_dependencies(LunarCLI sync_runtime embed_lua)
+if(WIN32)
+    target_compile_definitions(Lunar PRIVATE LUNAR_APP_VERSION="${LUNAR_VERSION}")
+endif()
 
 # A Linux release build ends with the install packages (scripts/package_linux.sh):
 # dist/linux/Lunar-Setup-<version>-x86_64.run, lunar-extension-host_<version>_<arch>.deb and Lunar-<version>-x86_64.AppImage,

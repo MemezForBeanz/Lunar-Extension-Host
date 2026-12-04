@@ -1,5 +1,24 @@
 # Lunar Extension Host release notes
 
+## 1.8.0
+
+Organization packs install and update themselves from their organization's share.
+
+- **Organization pack updates:** a pack whose `profile.json` names an
+  `update.source` (a UNC folder or HTTPS URL holding `pack.json` and the pack zip)
+  is checked at startup, every 6 hours and from **Check for Updates**. A newer
+  version is downloaded, its size and SHA-256 checked, and installed after one UAC
+  prompt. The elevated step runs only Lunar's bundled code from an admin-only
+  install, accepts updates only from the installed pack's own source, validates
+  every ZIP entry before extracting, and keeps the previous pack until the swap
+  succeeds.
+- **Install organization pack...** (in the Ctrl+P command bar or Settings) installs a pack from a
+  share or URL on a machine that has none yet.
+- **Share sign-in:** when a share refuses access, Lunar offers **Connect to
+  server** and saves the sign-in in Windows Credential Manager.
+- **Media:** every copy of a title is tried before playback fails, and one page can
+  go fullscreen.
+
 ## 1.7.0
 
 Lunar is drawn with Dear ImGui, has live Liquid Glass and a reactive background,
