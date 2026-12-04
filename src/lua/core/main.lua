@@ -157,7 +157,7 @@ local ORG_PROFILES = ORG_PROFILE and (ORG_PROFILE.profiles or { ORG_PROFILE }) o
 
 -- The same in every org: an org shows up as its tool group, not a rename.
 local APP_TITLE = "Lunar Extension Host"
-local APP_VERSION = "1.7.0"
+local APP_VERSION = "1.8.0"
 -- Application install directory: the folder containing the executable, provided by
 -- the C host as the LUNAR_EXE_DIR global. Stable regardless of the process working
 -- directory, so bundled resources like plugins/ resolve reliably (see exe_dir_or_fail).
@@ -431,6 +431,7 @@ local update_check = UpdateCheck.new({
 	platform = platform.os,
 	app_title = APP_TITLE,
 	app_version = APP_VERSION,
+	pack_profile = ORG_PROFILE,
 	installed = function()
 		local installed = {}
 		for _, ext in ipairs(ext_mgr.extensions or {}) do
@@ -443,6 +444,13 @@ local update_check = UpdateCheck.new({
 	launch = launch_update_installer,
 })
 update_check:install()
+do
+	local install = iup.flatbutton({ TITLE = "Choose Source", THEMEROLE = "actionbutton" })
+	function install:flat_action() update_check:installPack(); return iup.DEFAULT end
+	host:addSettings("Organization packs", { entries = {
+		{ label = "Install organization pack...", widget = install },
+	} })
+end
 
 -- Re-apply the active theme whenever the widget tree changes, so newly added tabs and
 -- settings rows get themed too (fully generic -- no per-extension knowledge). When a
@@ -827,6 +835,8 @@ add_host_command("reload", "Restart Extensions", function() mh.reload_extensions
 	{ keywords = "reload refresh plugins", group = "Lunar" })
 add_host_command("updates", "Check for Updates", function() update_check:checkNow() end,
 	{ group = "Lunar" })
+add_host_command("orgpack.install", "Install organization pack...", function() update_check:installPack() end,
+	{ keywords = "organization profile source", group = "Lunar" })
 add_host_command("tabbars", "Show All Tab Bars", function() tab_groups:showAllTabBars() end,
 	{ group = "Layout" })
 add_host_command("splits.reset", "Close All Splits", function() pane_grid:reset() end,

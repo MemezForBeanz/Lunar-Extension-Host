@@ -458,6 +458,69 @@ function M.admin_only(dir)
 	return verdict, why
 end
 
+function M.system_binaries_dir()
+	if not ffi then return nil end
+	cdef({ "unsigned int GetSystemDirectoryW(wchar_t* path, unsigned int size);" })
+	local buf = ffi.new("wchar_t[32768]")
+	local n = ffi.C.GetSystemDirectoryW(buf, 32768)
+	if n > 0 and n < 32768 then return narrow(buf, n) end
+end
+
+--- Ensure newly created files belong to a system principal even when the
+-- elevated process and the desktop belong to the same administrator account.
+function M.admin_file_owner()
+	cdef({
+		"void* GetCurrentProcess(void);",
+		"int OpenProcessToken(void*, unsigned long, void**);",
+		"int GetTokenInformation(void*, int, void*, unsigned long, unsigned long*);",
+		"int IsWellKnownSid(void*, int);",
+		"int CloseHandle(void*);",
+	})
+	local a = advapi()
+	local token = ffi.new("void*[1]")
+	if a.OpenProcessToken(ffi.C.GetCurrentProcess(), 8, token) == 0 then return false end
+	local buf, count = ffi.new("void*[128]"), ffi.new("unsigned long[1]")
+	-- TokenOwner = 4, WinBuiltinAdministratorsSid = 26, WinLocalSystemSid = 22.
+	local ok = a.GetTokenInformation(token[0], 4, buf, ffi.sizeof(buf), count) ~= 0
+		and (a.IsWellKnownSid(buf[0], 26) ~= 0 or a.IsWellKnownSid(buf[0], 22) ~= 0)
+	ffi.C.CloseHandle(token[0])
+	return ok
+end
+
+--- Create a folder with the same inheritable access rules as the MSI.
+function M.admin_mkdir(path)
+	cdef({
+		"typedef struct { unsigned long size; void* descriptor; int inherit; } LUNAR_SECURITY_ATTRIBUTES;",
+		"int ConvertStringSecurityDescriptorToSecurityDescriptorW(const wchar_t*, unsigned long, void**, unsigned long*);",
+		"int CreateDirectoryW(const wchar_t*, LUNAR_SECURITY_ATTRIBUTES*);",
+	})
+	local sd = ffi.new("void*[1]")
+	local sddl = "O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)"
+	if advapi().ConvertStringSecurityDescriptorToSecurityDescriptorW(widen(sddl), 1, sd, nil) == 0 then
+		return nil, "could not build the folder permissions"
+	end
+	local attrs = ffi.new("LUNAR_SECURITY_ATTRIBUTES", { ffi.sizeof("LUNAR_SECURITY_ATTRIBUTES"), sd[0], 0 })
+	local created = ffi.C.CreateDirectoryW(widen(path), attrs) ~= 0
+	local code = tonumber(ffi.C.GetLastError())
+	lib("kernel32").LocalFree(sd[0])
+	if created then return true end
+	return nil, "could not create " .. path .. " (Windows error " .. code .. ")"
+end
+
+--- Keep one installer per pack. The filesystem releases the lock on process exit.
+function M.pack_install_lock(path)
+	cdef({ "void* CreateFileW(const wchar_t*, unsigned long, unsigned long, void*, unsigned long, unsigned long, void*);" })
+	-- DELETE access, no sharing, OPEN_ALWAYS, delete on close, open reparse point itself.
+	local handle = ffi.C.CreateFileW(widen(path), 0x10000, 0, nil, 4, 0x04200000, nil)
+	if ffi.cast("intptr_t", handle) == -1 then return nil, "could not lock the pack for installation" end
+	return function() ffi.C.CloseHandle(handle) end
+end
+
+function M.encode_powershell(script)
+	local wide, bytes = utf16_blob(script)
+	return (require("mime").b64(ffi.string(wide, bytes)))
+end
+
 --- Is Windows in dark mode for apps? Reads AppsUseLightTheme (Settings >
 -- Personalization > Colors > "Choose your app mode"). nil when Windows doesn't
 -- have the setting (before Windows 10 1809) or it can't be read.
