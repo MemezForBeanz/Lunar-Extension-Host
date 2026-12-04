@@ -74,3 +74,49 @@ installs it. Treat a pack like an installer: build it from reviewed sources,
 install it so only administrators can change it (owner Administrators or SYSTEM
 with no other writers on Windows; root-owned, not group- or world-writable on
 Linux), and keep credentials out of `profile.json`.
+
+### Publishing updates
+
+On Windows, **Install organization pack...** in Settings and Ctrl+P installs a
+pack from a UNC folder or an HTTPS folder. Lunar checks the selected trusted
+pack's optional `update.source` on startup, every six hours, and when a user
+invokes **Check for Updates**. Set a nonnegative integer `version` in the pack's
+`profile.json` and increase it for every release. An omitted version defaults to
+zero. Windows SMB access may require a separate account. **Connect to <server>**
+uses Windows Credential Manager and retries in the user's Windows session.
+
+Publish the ZIP before replacing `pack.json`, and retain versioned ZIPs for
+clients that have already read their metadata. A schema-1 manifest looks like
+this, with `sha256` set to the SHA-256 of the ZIP and `size` set to its exact
+length in bytes.
+
+```json
+{
+  "schema": 1,
+  "id": "example",
+  "version": 3,
+  "file": "example-3.zip",
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "size": 24012,
+  "min_lunar": "1.8.0",
+  "published_at": "2026-12-03T18:30:00Z"
+}
+```
+
+The ZIP contains `profile.json` at its root and runtime files under
+`extensions/`, `assets/` and `certs/`. Its profile must have the same id and
+version as the manifest. Write access to the source means code execution on
+every machine that installs the pack. Grant write access only to the pack owner.
+The digest checks that the download matches the manifest. The administrator who
+approves installation is trusting the publisher and its future releases.
+
+Lunar downloads under the user's account, checks size and SHA-256, and asks for
+consent before restarting. A detached launcher waits for Lunar to exit, requests
+elevation with Windows UAC, and invokes the bundled helper in the protected
+Lunar installation. The helper verifies the protected machine-data and profiles
+folders, hashes a private copy of the archive, checks all entry names and types
+before extraction, and verifies the resulting profile and permissions before
+activating it. It preserves the previous pack until the replacement is in
+place. `policy.json` stays under administrator control. Lunar opens again after
+the install attempt, including when the user declines the UAC prompt. The
+updater is unavailable on Linux and for development packs.

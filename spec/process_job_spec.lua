@@ -69,6 +69,19 @@ local function start(script, extra)
 end
 
 describe("ProcessJob", function()
+	it("ends a blocked child at the deadline and reports a timeout once", function()
+		local now = 0
+		local job, t = start({ exit_after = 100 }, { timeout = 15, now = function() return now end })
+		now = 14
+		assert.is_true(job:pump())
+		assert.is_false(t.state.killed)
+		now = 15
+		assert.is_false(job:pump())
+		assert.is_true(t.state.killed)
+		assert.is_true(t.state.closed)
+		assert.equal("failed", t.final().status)
+		assert.is_true(t.final().timed_out)
+	end)
 	it("reports ok only with exit 0 and an ok result", function()
 		local job, t = start({
 			stdout = { ev({ type = "progress", done = 1, total = 2 }), ev({ type = "result", ok = true, summary = "2 uploaded" }) },

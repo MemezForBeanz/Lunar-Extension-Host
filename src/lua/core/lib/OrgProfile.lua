@@ -39,6 +39,7 @@
 -- @module core.lib.OrgProfile
 
 local M = {}
+local PackSource = require("core.lib.PackSource")
 
 --- Profile schema version this build understands.
 M.SCHEMA = 1
@@ -46,6 +47,14 @@ M.SCHEMA = 1
 local SEP = package.config:sub(1, 1)
 local ID_PATTERN = "^[a-z0-9][a-z0-9%-]*$"
 local MAX_GROUP = 64
+
+function M.valid_id(id)
+	return type(id) == "string" and id:match(ID_PATTERN) ~= nil
+end
+
+function M.valid_version(version)
+	return type(version) == "number" and version >= 0 and version <= 9007199254740991 and version % 1 == 0
+end
 
 local function join(...)
 	return table.concat({ ... }, SEP)
@@ -145,7 +154,7 @@ end
 -- @tparam table data Decoded JSON.
 -- @tparam string dir The pack folder (used to resolve and confine assets).
 -- @tparam[opt] table opts `{ trusted = bool, fs = table, dir_name = string }`.
--- @treturn[1] table The profile: `{ id, name, version, trusted, dir, domains,
+-- @treturn[1] table The profile: `{ id, name, version, update, trusted, dir, domains,
 --   tool_group, brand = { icon, icon_color, logo }, adopt_theme, settings, locked, retired, legacy_config_dir }`.
 --   `tool_group` is the tab group the pack's extensions open in (the file's
 --   `tool_group`, else the profile name).
@@ -163,7 +172,7 @@ function M.validate(data, dir, opts)
 		return nil, string.format("unsupported schema %s (this build reads %d)",
 			tostring(data.schema), M.SCHEMA)
 	end
-	if type(data.id) ~= "string" or not data.id:match(ID_PATTERN) then
+	if not M.valid_id(data.id) then
 		return nil, "id must be lowercase letters, digits and dashes"
 	end
 	if opts.dir_name and opts.dir_name ~= data.id then
@@ -171,6 +180,15 @@ function M.validate(data, dir, opts)
 	end
 	if type(data.name) ~= "string" or data.name == "" then
 		return nil, "name is required"
+	end
+	local version = data.version
+	if version == nil then version = 0 end
+	if not M.valid_version(version) then return nil, "version must be a nonnegative integer" end
+	local update
+	if data.update ~= nil then
+		local source = type(data.update) == "table" and PackSource.parse(data.update.source)
+		if not source then return nil, "update.source must be a UNC or HTTPS folder" end
+		if opts.trusted then update = { source = source.location } end
 	end
 
 	local domains = {}
@@ -327,7 +345,8 @@ function M.validate(data, dir, opts)
 	return {
 		id = data.id,
 		name = data.name,
-		version = data.version,
+		version = version,
+		update = update,
 		trusted = opts.trusted and true or false,
 		dir = dir,
 		domains = domains,
@@ -353,7 +372,7 @@ end
 
 --- Load and validate the profile in one pack folder.
 -- @tparam string dir Pack folder (its name must equal the profile id).
--- @tparam[opt] table opts `{ trusted = bool, fs = table }`.
+-- @tparam[opt] table opts `{ trusted = bool, fs = table, dir_name = string }`.
 -- @treturn[1] table The profile (see `validate`).
 -- @treturn[2] nil
 -- @treturn[2] string Error.
@@ -364,7 +383,7 @@ function M.load(dir, opts)
 	if not text then return nil, "no profile.json in " .. dir end
 	local data, err = decode_json(text)
 	if not data then return nil, err end
-	local dir_name = dir:match("([^/\\]+)[/\\]*$")
+	local dir_name = opts.dir_name or dir:match("([^/\\]+)[/\\]*$")
 	return M.validate(data, dir, { trusted = opts.trusted, fs = fs, dir_name = dir_name })
 end
 
