@@ -5,6 +5,8 @@
 local Updater = require("core.lib.Updater")
 local PackUpdate = require("core.lib.PackUpdate")
 local PackSource = require("core.lib.PackSource")
+local OrgSources = require("core.lib.OrgSources")
+local log = require("core.lib.log").get("org-pack")
 local UpdateCheck = {}
 UpdateCheck.__index = UpdateCheck
 UpdateCheck.POLL_INTERVAL = 6 * 60 * 60 * 1000
@@ -110,15 +112,15 @@ local function pack_label(name, version)
 	return string.format("%s tools update available (v%.0f)", name, version)
 end
 
-function UpdateCheck:_packOptions(profile)
-	return { host = self._o.host, platform = self._o.platform, installed_id = profile and profile.id }
+function UpdateCheck:_packOptions(profile, expected_id)
+	return { host = self._o.host, platform = self._o.platform, installed_id = profile and profile.id or expected_id }
 end
 
-function UpdateCheck:_getText(title, label, password)
+function UpdateCheck:_getText(title, label, password, value)
 	local o = self._o
-	if o.get_text then return o.get_text(title, label, password) end
+	if o.get_text then return o.get_text(title, label, password, value) end
 	return require("core.ui.NameDialog").show({ iup = o.iup, title = title, label = label, password = password,
-		parent = o.host.dialog, notify_tree_change = function(widget) o.host:notifyTreeChange(widget) end })
+		value = value, parent = o.host.dialog, notify_tree_change = function(widget) o.host:notifyTreeChange(widget) end })
 end
 
 function UpdateCheck:_setPackBusy(busy, message)
@@ -133,7 +135,15 @@ function UpdateCheck:_setPackBusy(busy, message)
 	end
 end
 
-function UpdateCheck:_connect(source, server, retry)
+function UpdateCheck:_packFailure(reason, quiet)
+	if reason == "Cancelled" then return end
+	if not quiet then return self:_message(reason) end
+	log:warn(reason)
+	self._pack_result = PackUpdate.unavailable(reason)
+	self:_render()
+end
+
+function UpdateCheck:_connect(source, server, retry, quiet)
 	local title = "Connect to " .. server
 	local user = self:_getText(title, "Windows user name (for example, DOMAIN\\user)")
 	if not user then return end
@@ -142,19 +152,37 @@ function UpdateCheck:_connect(source, server, retry)
 	self:_setPackBusy(true, title)
 	local function done(ok, reason)
 		self:_setPackBusy(false)
-		if ok then retry() elseif reason ~= "Cancelled" then self:_message(title .. " failed.\n\n" .. tostring(reason)) end
+		if ok then retry()
+		elseif reason ~= "Cancelled" then self:_packFailure(title .. " failed.\n\n" .. tostring(reason), quiet) end
 	end
 	local called, job, err = pcall(self._pack.connect, source, user, password, self:_packOptions(), done)
 	if not called then done(nil, job) elseif not job then done(nil, err) end
 end
 
-function UpdateCheck:_offerConnect(source, server, reason, retry)
-	if self._o.iup.Alarm(self._o.app_title, tostring(reason), "Connect to " .. server, "Later") == 1 then
-		self:_connect(source, server, retry)
+function UpdateCheck:_offerConnect(source, server, reason, retry, quiet)
+	local message = quiet and "Sign in to check for organization tools for this PC." or tostring(reason)
+	if self._o.iup.Alarm(self._o.app_title, message, "Connect to " .. server, "Later") == 1 then
+		self:_connect(source, server, retry, quiet)
 	end
 end
 
-function UpdateCheck:_stagePack(result)
+local DECLINED_PACKS = "org_pack_declined_versions"
+
+function UpdateCheck:_rememberDecline(manifest)
+	local settings = self._o.settings
+	if not settings then return end
+	local declined = settings:get(DECLINED_PACKS)
+	if type(declined) ~= "table" then declined = {} end
+	local versions = declined[manifest.id]
+	if type(versions) ~= "table" then versions = {} end
+	versions[string.format("%.0f", manifest.version)] = true
+	declined[manifest.id] = versions
+	if not (settings:set(DECLINED_PACKS, declined) and settings:save()) then
+		log:warn("Could not save the declined organization pack version")
+	end
+end
+
+function UpdateCheck:_stagePack(result, quiet)
 	local o = self._o
 	self:_setPackBusy(true, "Downloading and verifying the organization pack")
 	local function done(staged, reason, code)
@@ -162,21 +190,31 @@ function UpdateCheck:_stagePack(result)
 		if not staged then
 			local folder = PackSource.parse(result.source)
 			if code == "access_denied" and folder and folder.server then
-				return self:_offerConnect(result.source, folder.server, reason, function() self:_stagePack(result) end)
+				if quiet then self:_packFailure(tostring(reason), true) end
+				return self:_offerConnect(result.source, folder.server, reason, function() self:_stagePack(result, quiet) end, quiet)
 			end
-			if reason ~= "Cancelled" then self:_message("Could not stage the organization pack.\n\n" .. tostring(reason)) end
+			if reason ~= "Cancelled" then
+				self:_packFailure("Could not stage the organization pack.\n\n" .. tostring(reason), quiet)
+			end
 			return
 		end
 		if result.bootstrap then
-			local answer = o.iup.Alarm(o.app_title, string.format("Install %s (v%.0f) from\n%s\n\nLunar will restart and Windows will ask for administrator permission.",
-				staged.name, result.manifest.version, result.source), "Install and Restart", "Later")
-			if answer ~= 1 then return self._pack.discard(staged) end
+			local known = result.install_origin == "known_org"
+			local message = known and (staged.name .. " tools are available for this PC. Install them?\n\n"
+				.. "Lunar restarts once after a Windows administrator prompt.")
+				or string.format("Install %s (v%.0f) from\n%s\n\nLunar will restart and Windows will ask for administrator permission.",
+					staged.name, result.manifest.version, result.source)
+			local answer = o.iup.Alarm(o.app_title, message, known and "Install" or "Install and Restart", known and "Not now" or "Later")
+			if answer ~= 1 then
+				if known then self:_rememberDecline(result.manifest) end
+				return self._pack.discard(staged)
+			end
 		end
 		local called, ok, why = pcall(self._pack.launch, result, staged)
 		if not called then why, ok = ok, nil end
 		if not ok then
 			self._pack.discard(staged)
-			return self:_message("Could not start the organization pack installer.\n\n" .. tostring(why))
+			return self:_packFailure("Could not start the organization pack installer.\n\n" .. tostring(why), quiet)
 		end
 		self._exit()
 	end
@@ -185,6 +223,7 @@ function UpdateCheck:_stagePack(result)
 end
 
 function UpdateCheck:_offerPack(result)
+	if result.bootstrap then return self:_stagePack(result) end
 	local o = self._o
 	if o.iup.Alarm(o.app_title, pack_label(result.name, result.manifest.version)
 		.. "\n\nLunar will restart and Windows will ask for administrator permission.", "Install and Restart", "Later") == 1 then
@@ -192,9 +231,9 @@ function UpdateCheck:_offerPack(result)
 	end
 end
 
-function UpdateCheck:_checkPack(source, profile, done)
+function UpdateCheck:_checkPack(source, profile, done, expected_id)
 	local called, err = pcall(self._pack.check, source, profile and profile.version, self._o.app_version,
-		self:_packOptions(profile), done)
+		self:_packOptions(profile, expected_id), done)
 	if not called then done(PackUpdate.unavailable(tostring(err))) end
 end
 
@@ -202,7 +241,10 @@ function UpdateCheck:_bootstrap(source)
 	self:_setPackBusy(true, "Checking the organization pack source")
 	self:_checkPack(source, nil, function(result)
 		self:_setPackBusy(false)
-		if result.status == "available" then return self:_stagePack(result) end
+		if result.status == "available" then
+			result.install_origin = "manual"
+			return self:_stagePack(result)
+		end
 		if result.server then return self:_offerConnect(source, result.server, result.reason, function() self:_bootstrap(source) end) end
 		self:_message(result.reason)
 	end)
@@ -213,7 +255,13 @@ function UpdateCheck:installPack()
 	if self._o.platform and self._o.platform ~= "windows" then
 		return self:_message("Organization pack installation is not supported yet on this platform")
 	end
-	local source = self:_getText("Install organization pack", "UNC or HTTPS source folder")
+	local discovery = self._o.pack_discovery
+	local suggested
+	if discovery and not discovery.installed then
+		local _, known = OrgSources.lookup(discovery.joined_domain)
+		suggested = known
+	end
+	local source = self:_getText("Install organization pack", "UNC or HTTPS source folder", nil, suggested)
 	if source then self:_bootstrap(source) end
 end
 
@@ -225,7 +273,7 @@ function UpdateCheck:_render()
 		local summary
 		if pack.status == "available" then
 			state = "available"
-			summary = pack_label(pack.name, pack.manifest.version)
+			summary = pack.bootstrap and "Organization pack available to install" or pack_label(pack.name, pack.manifest.version)
 		elseif pack.status == "unavailable" then
 			if state ~= "available" then state = "unavailable" end
 			summary = pack.reason
@@ -240,14 +288,14 @@ function UpdateCheck:_render()
 	self._o.status_bar:setUpdateState(state, tip)
 end
 
-function UpdateCheck:_settle(result, pack, offer)
+function UpdateCheck:_settle(result, pack, offer, discover)
 	local o = self._o
 	self._checking = false
 	self._app_result, self._pack_result = result, pack
 	o.status_bar:stopUpdateSpin()
 	self:_render()
 	local pack_available = pack and pack.status == "available"
-	if pack_available and self._announced_pack ~= pack.manifest.version then
+	if pack_available and not pack.bootstrap and self._announced_pack ~= pack.manifest.version then
 		self._announced_pack = pack.manifest.version
 		pcall(function() o.host:notify({ title = "Update available", kind = "info", body = pack_label(pack.name, pack.manifest.version) }) end)
 	end
@@ -258,10 +306,19 @@ function UpdateCheck:_settle(result, pack, offer)
 				body = "Lunar " .. result.latest .. " is available on GitHub. Click the update icon to update." }) end)
 		end
 	end
-	if not offer then return end
+	if not offer then
+		if not (discover and pack) then return end
+		if pack_available then return self:_stagePack(pack, true) end
+		self:_packFailure(tostring(pack.reason), true)
+		if pack.server then
+			self:_offerConnect(pack.source, pack.server, pack.reason, function() self:_begin(false, true) end, true)
+		end
+		return
+	end
 	local function connect() self:_connect(pack.source, pack.server, function() self:checkNow() end) end
 	if result.status == "available" and (pack_available or (pack and pack.server)) then
-		local label = pack_available and pack_label(pack.name, pack.manifest.version) or pack.reason
+		local label = pack_available and (pack.bootstrap and "Organization pack available to install"
+			or pack_label(pack.name, pack.manifest.version)) or pack.reason
 		local action = pack_available and "Organization Pack" or "Connect to " .. pack.server
 		local answer = o.iup.Alarm(o.app_title, "Lunar " .. result.latest .. " update available\n\n" .. label, "Lunar", action, "Later")
 		if answer == 1 then self:_offer(result)
@@ -273,7 +330,7 @@ function UpdateCheck:_settle(result, pack, offer)
 	elseif pack and pack.status == "unavailable" then self:_message(pack.reason) end
 end
 
-function UpdateCheck:_begin(offer)
+function UpdateCheck:_begin(offer, retry)
 	if self._checking or self._downloading then return end
 	self._checking = true
 	local o = self._o
@@ -282,16 +339,31 @@ function UpdateCheck:_begin(offer)
 	local function run()
 		local profile = o.pack_profile
 		local source = profile and profile.trusted and profile.update and profile.update.source
+		local decision, candidate
+		if not source and o.pack_discovery and (offer or retry or not self._startup_pack_checked) then
+			self._startup_pack_checked = true
+			decision = { installed = o.pack_discovery.installed, policy = o.pack_discovery.policy,
+				joined_domain = o.pack_discovery.joined_domain, requested = offer,
+				declined = o.settings and o.settings:get(DECLINED_PACKS) }
+			candidate = OrgSources.decide(decision)
+			if candidate then source = candidate.source end
+		end
 		local app, pack, pack_done
 		pack_done = not source
-		local function settle() if app and pack_done then self:_settle(app, pack, offer) end end
+		local function settle() if app and pack_done then self:_settle(app, pack, offer, candidate ~= nil) end end
 		if source then
-			self:_checkPack(source, profile, function(result)
+			self:_checkPack(source, not candidate and profile or nil, function(result)
 				pack, pack_done = result, true
-				pack.name = profile.name
-				pack.source = source
+				result.source = source
+				if candidate and result.status == "available" then
+					decision.manifest = result.manifest
+					result.install_origin = "known_org"
+					if not OrgSources.decide(decision) then pack = nil end
+				elseif not candidate then
+					result.name = profile.name
+				end
 				settle()
-			end)
+			end, candidate and candidate.id)
 		end
 		o.host:runAsync(function() return self:check() end, function(ok, result)
 			app = ok and type(result) == "table" and result or { status = "unavailable", error = tostring(result) }
@@ -312,7 +384,7 @@ function UpdateCheck:_begin(offer)
 	end
 end
 
---- Startup and periodic checks announce availability without opening a dialog.
+--- Check for updates, offering first installation of a known pack on startup.
 function UpdateCheck:startup() self:_begin(false) end
 --- A check requested from the status icon or Check for Updates command.
 function UpdateCheck:checkNow() self:_begin(true) end

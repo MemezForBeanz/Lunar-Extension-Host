@@ -233,6 +233,8 @@ describe("core.headless", function()
 			ffi.cdef[[int chmod(const char *, unsigned int);]]
 			assert.are.equal(0, ffi.C.chmod(tokens, 384))
 		end
+		local broken = P:join(root, "http-tokens-issued.json")
+		assert(platform.write_private_file(broken, "{", ".spec"))
 		local listener = assert(socket.bind("127.0.0.1", 0))
 		local _, port = listener:getsockname()
 		listener:close()
@@ -262,10 +264,50 @@ describe("core.headless", function()
 		local deadline = socket.gettime() + 4
 		while not done and socket.gettime() < deadline do copas.step(0.01) end
 		headless.run(app, { seconds = 0, stop_grace = 0 })
+		os.remove(broken)
 		os.remove(tokens); lfs.rmdir(root)
 		assert.is_true(done); assert.is_nil(problem)
 		assert.matches("200", responses[1]); assert.matches("401", responses[2]); assert.matches("200", responses[3])
 		local rebound = assert(socket.bind("127.0.0.1", port)); rebound:close()
+	end)
+
+	it("loads the issued-token store before registering trusted pack extensions", function()
+		local socket = require("socket")
+		local tokens = require("core.lib.HttpTokens")
+		local root = sandbox()
+		local extensions = P:join(root, "extensions")
+		assert(lfs.mkdir(extensions))
+		plugin(extensions, "issuer", { schema_version = 2, id = "issuer", name = "Issuer", version = "1",
+			host_api = 3, modes = { "headless" }, capabilities = { "http", "http-public", "http-tokens" } }, [[
+			local M = {}
+			function M:register(ctx)
+				assert(#ctx:listHttpTokens(self) == 1)
+				assert(ctx:addRoute("GET", "/public", function() return { ok = true } end, { public = true }, self))
+				_G.__hl.token = assert(ctx:issueHttpToken("fresh", self))
+			end
+			return M
+		]])
+		local admin = P:join(root, "tokens")
+		write(admin, "operator secret\n")
+		if not platform.is_windows then assert(platform.set_mode(admin, tonumber("600", 8))) end
+		local issued = assert(tokens.openIssued(root, { secret = "operator" }))
+		local token = assert(issued:issue("existing", "issuer"))
+		local listener = assert(socket.bind("127.0.0.1", 0))
+		local _, port = listener:getsockname()
+		listener:close()
+		local app, err = headless.boot({ profile = { id = "acme", dir = root, trusted = true },
+			require = { "issuer" }, listen = "127.0.0.1:" .. port, tokens_file = admin, state_dir = root })
+		if app then headless.run(app, { seconds = 0, stop_grace = 0 }) end
+		os.remove(P:join(root, "http-tokens-issued.json"))
+		os.remove(admin)
+		os.remove(P:join(extensions, "issuer", "init.lua"))
+		os.remove(P:join(extensions, "issuer", "manifest.json"))
+		lfs.rmdir(P:join(extensions, "issuer"))
+		lfs.rmdir(extensions)
+		lfs.rmdir(root)
+		assert(app, err)
+		assert.equal("existing", app.server.issued_tokens:authenticate(token))
+		assert.equal("fresh", app.server.issued_tokens:authenticate(_G.__hl.token))
 	end)
 
 	it("fails to boot when a --require'd extension doesn't load", function()

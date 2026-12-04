@@ -4,13 +4,14 @@
 -- duplicates, transfer encodings and Expect are rejected. read_timeout bounds
 -- the entire request read. Repeated query keys use the last value. req.path
 -- remains encoded; named parameters and query fields are percent-decoded.
+-- req.remote is the socket peer IP, with no port.
 -- Routes are explicit: HEAD/OPTIONS are not synthesized. stop() also closes
 -- active clients, but cannot cancel arbitrary work already running in handlers.
 -- @module core.lib.HttpServer
 
 local socket = require("socket")
 local cjson = require("cjson")
-local bit = require("bit")
+local HttpTokens = require("core.lib.HttpTokens")
 local async = require("core.lib.async")
 local copas = async.copas
 if not copas then
@@ -68,28 +69,24 @@ local function audit(self, req, status, started)
 end
 
 -- Visit every byte and every configured token; never return at the first mismatch.
-local function authenticate(tokens, supplied)
+local function authenticate(self, supplied)
 	local name
-	for token, identity in pairs(tokens) do
-		local diff = bit.bxor(#token, #supplied)
-		for i = 1, math.max(#token, #supplied) do
-			diff = bit.bor(diff, bit.bxor(token:byte(i) or 0, supplied:byte(i) or 0))
-		end
-		if diff == 0 then name = identity end
+	for token, identity in pairs(self.tokens) do
+		if HttpTokens.equal(token, supplied) then name = identity end
 	end
-	return name
+	return name or (self.issued_tokens and self.issued_tokens:authenticate(supplied))
 end
 
 --- Construct a server. No socket is opened until start().
 -- Fails closed: it listens on 127.0.0.1 unless `host` says otherwise, and needs
 -- `tokens` unless `allow_anonymous = true` (then every route is public).
--- @tparam table opts host, port, tokens, allow_anonymous, max_body, read_timeout, tls and log
+-- @tparam table opts host, port, tokens, issued_tokens, allow_anonymous, max_body, read_timeout, tls and log
 -- @treturn table server
 function M.new(opts)
 	opts = opts or {}
 	local self = setmetatable({ host = opts.host or "127.0.0.1", port = opts.port or 8470,
 		max_body = opts.max_body or 1048576, read_timeout = opts.read_timeout or 10,
-		tls = opts.tls, log = opts.log, routes = {}, clients = {}, client_count = 0,
+		tls = opts.tls, log = opts.log, issued_tokens = opts.issued_tokens, routes = {}, clients = {}, client_count = 0,
 		transfers = {}, max_connections = opts.max_connections or 64 }, Server)
 	assert(type(self.max_connections) == "number" and self.max_connections >= 1
 		and self.max_connections < math.huge and self.max_connections % 1 == 0, "invalid max_connections")
@@ -137,7 +134,7 @@ function Server:unroute(handle)
 	return false
 end
 
-local function read_request(self, conn, client, metadata)
+local function read_request(self, conn, ip, port, metadata)
 	local deadline, total, buffer = socket.gettime() + self.read_timeout, 0, ""
 	local function timeout()
 		local remaining = deadline - socket.gettime()
@@ -210,7 +207,7 @@ local function read_request(self, conn, client, metadata)
 		end
 	end
 	local req = { method = method, path = path, query = query, headers = headers,
-		params = {}, body = body, client = client }
+		params = {}, body = body, client = tostring(ip) .. ":" .. tostring(port), remote = ip }
 	local media = (headers["content-type"] or ""):lower():match("^%s*([^;%s]+)")
 	local raw_json = false
 	for _, route in ipairs(self.routes) do
@@ -234,7 +231,7 @@ local function dispatch(self, req)
 				for i, name in ipairs(route.names) do req.params[name] = decode(captures[i]) end
 				if self.tokens and not route.public then
 					local supplied = (req.headers.authorization or ""):match("^[Bb][Ee][Aa][Rr][Ee][Rr] +(%S+)$")
-					req.auth = authenticate(self.tokens, supplied or "")
+					req.auth = authenticate(self, supplied or "")
 					if not req.auth then
 						return failure(401, "unauthorized", { ["WWW-Authenticate"] = "Bearer" })
 					end
@@ -323,7 +320,8 @@ function Server:start()
 		local success, problem = xpcall(function()
 			if tls then assert(conn:dohandshake()) end
 			local bad
-			req, bad = read_request(self, conn, tostring(ip) .. ":" .. tostring(peerport), metadata)
+			req, bad = read_request(self, conn, ip, peerport, metadata)
+			-- LuaJIT's xpcall is yieldable, so handlers can sleep on this Copas coroutine.
 			local worked, response = xpcall(function()
 				local res = bad
 				if req then res = dispatch(self, req) end
@@ -391,6 +389,7 @@ function Server:stop()
 	self.client_count = 0
 end
 
+--- Whether a native file transfer is still running.
 function Server:pendingFiles()
 	return next(self.transfers) ~= nil
 end

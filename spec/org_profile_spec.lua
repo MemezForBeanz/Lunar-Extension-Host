@@ -236,6 +236,20 @@ describe("OrgProfile.resolve", function()
 		local p, info = resolve({})
 		assert.is_nil(p)
 		assert.are.equal("none", info.reason)
+		assert.is_false(info.machine_installed)
+	end)
+
+	it("exposes trusted machine policy even before a pack is installed", function()
+		local policy = { org_pack_auto_install = false }
+		local files = { [P(TRUSTED:match("^(.*)[/\\]"), "policy.json")] = cjson.encode(policy) }
+		local p, info = resolve(files)
+		assert.is_nil(p)
+		assert.is_false(info.machine_installed)
+		assert.same(policy, info.policy)
+		files[P(TRUSTED, "acme", "profile.json")] = "{"
+		p, info = resolve(files)
+		assert.is_nil(p)
+		assert.is_true(info.machine_installed)
 	end)
 
 	it("trusts nothing when the filesystem can't check for admin-only folders", function()

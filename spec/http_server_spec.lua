@@ -1,4 +1,5 @@
 local HttpServer = require("core.lib.HttpServer")
+local EventLoop = require("core.lib.EventLoop")
 local copas = require("core.lib.async").copas
 local socket = require("socket")
 local cjson = require("cjson")
@@ -19,7 +20,7 @@ describe("HttpServer", function()
 	end)
 	after_each(function() srv:stop() end)
 
-	local function raw_request(wire)
+	local function raw_request(wire, loop)
 		local done, result, problem
 		copas.addthread(function()
 			local conn = copas.wrap(assert(socket.tcp()))
@@ -47,17 +48,23 @@ describe("HttpServer", function()
 			conn:close()
 			if not ok then problem = err end
 			done = true
+			if loop then loop:stop() end
 		end)
-		local deadline = socket.gettime() + 4
-		while not done and socket.gettime() < deadline do copas.step(0.01) end
+		if loop then
+			loop:run({ deadline = 4 })
+			loop:close()
+		else
+			local deadline = socket.gettime() + 4
+			while not done and socket.gettime() < deadline do copas.step(0.01) end
+		end
 		assert.is_true(done, "request timed out")
 		assert.is_nil(problem, logs[1] and logs[1][2])
 		return result
 	end
 
-	local function request(method, path, headers, body)
+	local function request(method, path, headers, body, loop)
 		return raw_request(method .. " " .. path .. " HTTP/1.1\r\nHost: localhost\r\n"
-			.. (headers or "") .. "\r\n" .. (body or ""))
+			.. (headers or "") .. "\r\n" .. (body or ""), loop)
 	end
 
 	it("serves JSON and a decoded request", function()
@@ -66,6 +73,7 @@ describe("HttpServer", function()
 			assert.are.equal("/api/runs/a%20b", req.path)
 			assert.are.equal("localhost", req.headers.host)
 			assert.matches("^127%.0%.0%.1:%d+$", req.client)
+			assert.equal("127.0.0.1", req.remote)
 			return { id = req.params.id, query = req.query }
 		end)
 		local res = request("GET", "/api/runs/a%20b?q=hello+world&encoded=%26%3D&empty=&q=last+one")
@@ -107,6 +115,41 @@ describe("HttpServer", function()
 		end
 		assert.are.same({ auth = "alice" }, cjson.decode(request("GET", "/private", "Authorization: Bearer secret\r\n").body))
 		assert.are.equal(200, request("GET", "/health").status)
+	end)
+
+	it("authenticates admin tokens first and looks up issued tokens on a miss", function()
+		srv:stop()
+		local supplied = {}
+		srv = HttpServer.new({ port = 0, tokens = { secret = "operator" }, issued_tokens = {
+			authenticate = function(_, token)
+				supplied[#supplied + 1] = token
+				if token == "secret" or token == "issued" then return "device" end
+			end,
+		} })
+		assert(srv:start())
+		srv:route("GET", "/private", function(req) return { auth = req.auth } end)
+		assert.same({ auth = "operator" }, cjson.decode(request("GET", "/private", "Authorization: Bearer secret\r\n").body))
+		assert.same({}, supplied)
+		assert.same({ auth = "device" }, cjson.decode(request("GET", "/private", "Authorization: Bearer issued\r\n").body))
+		assert.equal(401, request("GET", "/private", "Authorization: Bearer invalid\r\n").status)
+		assert.same({ "issued", "invalid" }, supplied)
+	end)
+
+	it("lets a public handler sleep across xpcall while the headless loop fires a timer", function()
+		local loop = EventLoop.new({ max_wait = 0.005 })
+		local events = {}
+		srv:route("GET", "/sleep", function(req)
+			assert.equal("127.0.0.1", req.remote)
+			events[#events + 1] = "handler entered"
+			loop:after(5, function() events[#events + 1] = "timer fired" end)
+			copas.sleep(0.05)
+			events[#events + 1] = "handler resumed"
+			return { slept = true }
+		end, { public = true })
+		local res = request("GET", "/sleep", "X-Forwarded-For: 192.0.2.1\r\n", nil, loop)
+		assert.equal(200, res.status)
+		assert.same({ slept = true }, cjson.decode(res.body))
+		assert.same({ "handler entered", "timer fired", "handler resumed" }, events)
 	end)
 
 	it("rejects oversized bodies before waiting for them", function()
