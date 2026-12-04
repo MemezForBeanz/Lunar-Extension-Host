@@ -1,4 +1,5 @@
 local cjson = require("cjson")
+local OrgSources = require("core.lib.OrgSources")
 local UpdateCheck = require("core.ui.UpdateCheck")
 local Updater = require("core.lib.Updater")
 
@@ -6,7 +7,11 @@ local function setup(opts)
 	opts = opts or {}
 	local log = { states = {}, toasts = 0, messages = {}, prompts = 0, downloads = 0, requests = 0 }
 	local iup = {
-		Alarm = function() log.prompts = log.prompts + 1; return opts.answer or 2 end,
+		Alarm = function(_, message, first, second)
+			log.prompts = log.prompts + 1
+			log.alarm = { message, first, second }
+			return opts.answer or 2
+		end,
 		Message = function(_, text) log.messages[#log.messages + 1] = text end,
 	}
 	local host = {
@@ -25,6 +30,7 @@ local function setup(opts)
 	local latest = opts.latest or "2.0.0"
 	local check = UpdateCheck.new({ iup = iup, host = host, status_bar = bar, platform = opts.platform or "windows",
 		pack_profile = opts.pack_profile, pack_api = opts.pack_api, get_text = opts.get_text,
+		pack_discovery = opts.pack_discovery, settings = opts.settings,
 		app_title = "Lunar", app_version = "1.9.8", installed = function() return {} end,
 		request = function(req)
 			log.requests = log.requests + 1
@@ -229,7 +235,7 @@ describe("UpdateCheck organization packs", function()
 				done(available(true))
 			end,
 			stage = function(_, _, done) done({ name = "Example", path = "pack.zip" }); return {} end,
-			launch = function() launch = launch + 1; return true end,
+			launch = function(result) assert.equal("manual", result.install_origin); launch = launch + 1; return true end,
 			discard = function() discard = discard + 1 end,
 		}
 		local check, log = setup({ pack_api = api, get_text = function() return source end })
@@ -241,5 +247,53 @@ describe("UpdateCheck organization packs", function()
 		check:installPack()
 		assert.equal(1, launch)
 		assert.is_true(log.exited)
+	end)
+
+	it("checks and stages a known pack at first startup and saves Not now across launches", function()
+		local id, known_source = OrgSources.lookup("microchip.com")
+		local data, saves, stages, discards = {}, 0, 0, 0
+		local settings = {
+			get = function(_, k) return data[k] end,
+			set = function(_, k, v) data[k] = v; return true end,
+			save = function() saves = saves + 1; return true end,
+		}
+		local opts = { latest = "1.9.8", settings = settings, pack_discovery = { joined_domain = "MICROCHIP.COM" },
+			pack_api = {
+				check = function(location, installed, _, options, done)
+					assert.equal(known_source, location)
+					assert.is_nil(installed)
+					assert.equal(id, options.installed_id)
+					done({ status = "available", bootstrap = true, manifest = { id = id, version = 3 } })
+				end,
+				stage = function(result, _, done)
+					assert.equal("known_org", result.install_origin)
+					stages = stages + 1
+					done({ name = "Microchip", path = "pack.zip" })
+					return {}
+				end,
+				discard = function() discards = discards + 1 end,
+			} }
+		local first, log = setup(opts)
+		first:startup()
+		assert.same({ "Microchip tools are available for this PC. Install them?\n\n"
+			.. "Lunar restarts once after a Windows administrator prompt.", "Install", "Not now" }, log.alarm)
+		assert.equal(1, saves)
+		assert.equal(1, discards)
+		local second, log2 = setup(opts)
+		second:startup()
+		assert.equal(0, log2.prompts)
+		assert.equal(1, stages)
+		second:checkNow()
+		assert.equal(1, log2.prompts)
+		assert.equal(2, stages)
+	end)
+
+	it("reports an unreachable known pack in the status tooltip without a startup dialog", function()
+		local check, log = setup({ latest = "1.9.8", pack_discovery = { joined_domain = "microchip.com" },
+			pack_api = { check = function(_, _, _, _, done) done({ status = "unavailable", reason = "Share offline" }) end } })
+		check:startup()
+		assert.same({}, log.messages)
+		assert.equal(0, log.prompts)
+		assert.truthy(log.tip:find("Share offline", 1, true))
 	end)
 end)

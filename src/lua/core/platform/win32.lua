@@ -332,12 +332,86 @@ function M.dns_domain()
 	return narrow(buf, tonumber(size[0]))
 end
 
+--- DNS name of the machine's Active Directory domain, or nil.
+-- NetGetJoinInformation confirms a domain join. Local LSA policy gives its
+-- cached DNS name offline, including when the computer's DNS suffix differs.
+-- @treturn string|nil
+function M.joined_domain()
+	local netapi = ffi and lib("netapi32")
+	local a = advapi()
+	if not (netapi and a) then return nil end
+	cdef({
+		"unsigned long NetGetJoinInformation(const wchar_t*, wchar_t**, int*);",
+		"unsigned long NetApiBufferFree(void*);",
+		"long LsaOpenPolicy(void*, void*, unsigned long, void**);",
+		"long LsaQueryInformationPolicy(void*, int, void**);",
+		"long LsaFreeMemory(void*);",
+		"long LsaClose(void*);",
+		[[typedef struct { unsigned long length; void* root; void* name; unsigned long attributes;
+			void* descriptor; void* qos; } LUNAR_LSA_OBJECT_ATTRIBUTES;]],
+		"typedef struct { unsigned short length, max_length; wchar_t* buffer; } LUNAR_LSA_STRING;",
+		[[typedef struct { LUNAR_LSA_STRING name, dns_domain, dns_forest;
+			LUNAR_GUID guid; void* sid; } LUNAR_LSA_DNS_DOMAIN;]],
+	})
+	local ok, domain = pcall(function()
+		local name, status = ffi.new("wchar_t*[1]"), ffi.new("int[1]")
+		local result = netapi.NetGetJoinInformation(nil, name, status)
+		if name[0] ~= nil then netapi.NetApiBufferFree(name[0]) end
+		if result ~= 0 or status[0] ~= 3 then return nil end -- NetSetupDomainName
+		local attrs = ffi.new("LUNAR_LSA_OBJECT_ATTRIBUTES")
+		attrs.length = ffi.sizeof(attrs)
+		local policy, info = ffi.new("void*[1]"), ffi.new("void*[1]")
+		if a.LsaOpenPolicy(nil, attrs, 1, policy) ~= 0 then return nil end -- POLICY_VIEW_LOCAL_INFORMATION
+		result = a.LsaQueryInformationPolicy(policy[0], 12, info) -- PolicyDnsDomainInformation
+		a.LsaClose(policy[0])
+		if result ~= 0 or info[0] == nil then return nil end
+		local joined = ffi.cast("LUNAR_LSA_DNS_DOMAIN*", info[0])
+		local dns = joined.dns_domain
+		local value = joined.sid ~= nil and dns.buffer ~= nil and dns.length > 0
+			and narrow(dns.buffer, tonumber(dns.length) / ffi.sizeof("wchar_t"))
+		a.LsaFreeMemory(info[0])
+		return value or nil
+	end)
+	if ok then return domain end
+end
+
 --- Replace `dst` with `src` in one step (MoveFileEx REPLACE_EXISTING |
 -- WRITE_THROUGH): on failure the old `dst` is untouched.
 function M.replace_file(src, dst)
 	if not ffi then return false end
 	local ok, r = pcall(function() return ffi.C.MoveFileExW(widen(src), widen(dst), 1 + 8) end)
 	return ok and r ~= 0
+end
+
+--- Get random bytes from the Windows system CSPRNG.
+-- @treturn string|nil
+function M.random_bytes(count)
+	local bcrypt = ffi and lib("bcrypt")
+	if not bcrypt then return nil end
+	cdef({ "long BCryptGenRandom(void*, unsigned char*, unsigned long, unsigned long);" })
+	local buffer = ffi.new("unsigned char[?]", count)
+	local ok, result = pcall(bcrypt.BCryptGenRandom, nil, buffer, count, 2) -- BCRYPT_USE_SYSTEM_PREFERRED_RNG
+	if ok and result == 0 then return ffi.string(buffer, count) end
+end
+
+--- Compute a binary SHA-256 digest using Windows CNG.
+-- @treturn string|nil
+function M.sha256(data)
+	local bcrypt = ffi and lib("bcrypt")
+	if not bcrypt then return nil end
+	cdef({
+		"long BCryptOpenAlgorithmProvider(void**, const wchar_t*, const wchar_t*, unsigned long);",
+		"long BCryptCloseAlgorithmProvider(void*, unsigned long);",
+		"long BCryptHash(void*, const void*, unsigned long, const void*, unsigned long, void*, unsigned long);",
+	})
+	local ok, digest = pcall(function()
+		local alg, buffer = ffi.new("void*[1]"), ffi.new("unsigned char[32]")
+		if bcrypt.BCryptOpenAlgorithmProvider(alg, widen("SHA256"), nil, 0) ~= 0 then return nil end
+		local hashed, result = pcall(bcrypt.BCryptHash, alg[0], nil, 0, data, #data, buffer, 32)
+		bcrypt.BCryptCloseAlgorithmProvider(alg[0], 0)
+		if hashed and result == 0 then return ffi.string(buffer, 32) end
+	end)
+	if ok then return digest end
 end
 
 --- Make a font file available to this process only (AddFontResourceEx,
@@ -370,6 +444,16 @@ local DENY_ACE_TYPES = { [1] = true, [6] = true, [10] = true, [12] = true }
 local ok_bit, bit = pcall(require, "bit")
 if not ok_bit then bit = nil end
 
+local function sid_string(a, sid)
+	if sid == nil then return nil end
+	cdef({ "int ConvertSidToStringSidA(void*, char**);", "void* LocalFree(void*);" })
+	local out = ffi.new("char*[1]")
+	if a.ConvertSidToStringSidA(sid, out) == 0 then return nil end
+	local value = ffi.string(out[0])
+	lib("kernel32").LocalFree(out[0])
+	return value
+end
+
 --- Is `dir` (a folder or file) protected so only administrators can change it?
 -- True when it is not a link of any kind (symlink, junction or other reparse
 -- point, which could lead somewhere unchecked), it is owned
@@ -394,14 +478,6 @@ function M.admin_only(dir)
 		"typedef struct { uint8_t AceType; uint8_t AceFlags; uint16_t AceSize; uint32_t Mask; uint32_t SidStart; } LUNAR_ACE;",
 	})
 
-	local function sid_string(sid)
-		local out = ffi.new("char*[1]")
-		if advapi32.ConvertSidToStringSidA(sid, out) == 0 then return nil end
-		local s = ffi.string(out[0])
-		kernel32.LocalFree(out[0])
-		return s
-	end
-
 	-- INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF; FILE_ATTRIBUTE_REPARSE_POINT = 0x400.
 	local wdir = widen(dir)
 	local attrs = tonumber(kernel32.GetFileAttributesW(wdir))
@@ -417,7 +493,7 @@ function M.admin_only(dir)
 
 	local verdict, why = true, nil
 	local ok_walk, err = pcall(function()
-		local who = sid_string(owner[0])
+		local who = sid_string(advapi32, owner[0])
 		if not (who and ADMIN_SIDS[who]) then
 			verdict, why = false, "owned by " .. tostring(who) .. ", not Administrators or SYSTEM"
 			return
@@ -445,7 +521,7 @@ function M.admin_only(dir)
 			if not DENY_ACE_TYPES[a.AceType] and not inherit_only and bit.band(a.Mask, WRITE_MASK) ~= 0 then
 				-- Object and callback allow entries put the SID elsewhere; refuse them.
 				local who_ace = a.AceType == ACCESS_ALLOWED_ACE_TYPE
-					and sid_string(ffi.cast("char*", ace[0]) + 8) or nil
+					and sid_string(advapi32, ffi.cast("char*", ace[0]) + 8) or nil
 				if not (who_ace and ADMIN_SIDS[who_ace]) then
 					verdict, why = false, tostring(who_ace or "an unrecognised entry") .. " can modify it"
 					return
@@ -514,6 +590,105 @@ function M.pack_install_lock(path)
 	local handle = ffi.C.CreateFileW(widen(path), 0x10000, 0, nil, 4, 0x04200000, nil)
 	if ffi.cast("intptr_t", handle) == -1 then return nil, "could not lock the pack for installation" end
 	return function() ffi.C.CloseHandle(handle) end
+end
+
+local function private_file_api()
+	cdef({
+		"void* GetCurrentProcess(void);",
+		"int OpenProcessToken(void*, unsigned long, void**);",
+		"int GetTokenInformation(void*, int, void*, unsigned long, unsigned long*);",
+		"int CloseHandle(void*);",
+		"void* CreateFileW(const wchar_t*, unsigned long, unsigned long, void*, unsigned long, unsigned long, void*);",
+		"int ReadFile(void*, void*, unsigned long, unsigned long*, void*);",
+		"int WriteFile(void*, const void*, unsigned long, unsigned long*, void*);",
+		"int GetFileInformationByHandleEx(void*, int, void*, unsigned long);",
+		"unsigned long GetFileType(void*);",
+		"unsigned long GetSecurityInfo(void*, int, unsigned long, void**, void**, void**, void**, void**);",
+		"typedef struct { uint32_t AceCount, AclBytesInUse, AclBytesFree; } LUNAR_ACL_SIZE;",
+		"int GetAclInformation(void*, void*, unsigned long, int);",
+		"int GetAce(void*, unsigned long, void**);",
+		"typedef struct { unsigned long size; void* descriptor; int inherit; } LUNAR_SECURITY_ATTRIBUTES;",
+		"int ConvertStringSecurityDescriptorToSecurityDescriptorW(const wchar_t*, unsigned long, void**, unsigned long*);",
+	})
+	return advapi()
+end
+
+local function process_user_sid(a)
+	local token = ffi.new("void*[1]")
+	if a.OpenProcessToken(ffi.C.GetCurrentProcess(), 8, token) == 0 then return nil end -- TOKEN_QUERY
+	local buf, count = ffi.new("void*[128]"), ffi.new("unsigned long[1]")
+	local ok = a.GetTokenInformation(token[0], 1, buf, ffi.sizeof(buf), count) ~= 0 -- TokenUser
+	ffi.C.CloseHandle(token[0])
+	if ok then return sid_string(a, buf[0]) end
+end
+
+local function is_private_file(a, file, sid)
+	local attrs = ffi.new("unsigned long[2]")
+	if ffi.C.GetFileType(file) ~= 1 or ffi.C.GetFileInformationByHandleEx(file, 9, attrs, ffi.sizeof(attrs)) == 0
+		or bit.band(attrs[0], 0x410) ~= 0 then return false end -- disk file, no directory or reparse point
+	local owner, dacl, sd = ffi.new("void*[1]"), ffi.new("void*[1]"), ffi.new("void*[1]")
+	if a.GetSecurityInfo(file, 1, 5, owner, nil, dacl, nil, sd) ~= 0 then return false end
+	local info, ace = ffi.new("LUNAR_ACL_SIZE"), ffi.new("void*[1]")
+	local ok = sid_string(a, owner[0]) == sid and dacl[0] ~= nil
+		and a.GetAclInformation(dacl[0], info, ffi.sizeof(info), 2) ~= 0 and info.AceCount == 1
+		and a.GetAce(dacl[0], 0, ace) ~= 0 and ffi.cast("uint8_t*", ace[0])[0] == ACCESS_ALLOWED_ACE_TYPE
+		and sid_string(a, ffi.cast("char*", ace[0]) + 8) == sid
+	lib("kernel32").LocalFree(sd[0])
+	return ok
+end
+
+--- Read a bounded regular file with a private ACL owned by the running user.
+-- @treturn string|nil Content.
+-- @treturn string|nil Error, or nil if the path is absent.
+function M.read_private_file(path, limit)
+	local a = private_file_api()
+	local sid = a and process_user_sid(a)
+	if not sid or not bit then return nil, "cannot check private file ownership" end
+	local file = ffi.C.CreateFileW(widen(path), 0x80000000, 5, nil, 3, 0x00200000, nil)
+	if ffi.cast("intptr_t", file) == -1 then
+		local code = tonumber(ffi.C.GetLastError())
+		if code == 2 or code == 3 then return nil end
+		return nil, "cannot open private file (Windows error " .. code .. ")"
+	end
+	if not is_private_file(a, file, sid) then
+		ffi.C.CloseHandle(file)
+		return nil, "private file must be a regular file accessible only to the service user"
+	end
+	local buffer, count = ffi.new("char[?]", limit + 1), ffi.new("unsigned long[1]")
+	local ok = ffi.C.ReadFile(file, buffer, limit + 1, count, nil) ~= 0
+	ffi.C.CloseHandle(file)
+	if not ok then return nil, "cannot read private file" end
+	if count[0] > limit then return nil, "private file exceeds its size limit" end
+	return ffi.string(buffer, count[0])
+end
+
+--- Atomically replace a file using a temporary file with a private user ACL.
+-- @treturn boolean|nil
+-- @treturn string|nil Error.
+function M.write_private_file(path, content, suffix)
+	local a = private_file_api()
+	local sid = a and process_user_sid(a)
+	if not sid then return nil, "cannot determine private file owner" end
+	local sd = ffi.new("void*[1]")
+	local sddl = "O:" .. sid .. "D:P(A;;FA;;;" .. sid .. ")"
+	if a.ConvertStringSecurityDescriptorToSecurityDescriptorW(widen(sddl), 1, sd, nil) == 0 then
+		return nil, "cannot build private file permissions"
+	end
+	local temp = path .. suffix
+	local attrs = ffi.new("LUNAR_SECURITY_ATTRIBUTES", { ffi.sizeof("LUNAR_SECURITY_ATTRIBUTES"), sd[0], 0 })
+	local file = ffi.C.CreateFileW(widen(temp), 0x40000000, 0, attrs, 1, 0x80, nil) -- GENERIC_WRITE, CREATE_NEW
+	lib("kernel32").LocalFree(sd[0])
+	if ffi.cast("intptr_t", file) == -1 then return nil, "cannot create temporary private file" end
+	local count = ffi.new("unsigned long[1]")
+	local ok = ffi.C.WriteFile(file, content, #content, count, nil) ~= 0 and count[0] == #content
+	ffi.C.CloseHandle(file)
+	if ok then
+		if M.replace_file(temp, path) then return true end
+		os.remove(temp)
+		return nil, "cannot replace private file"
+	end
+	os.remove(temp)
+	return nil, "cannot write private file"
 end
 
 function M.encode_powershell(script)

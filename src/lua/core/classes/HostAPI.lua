@@ -78,6 +78,7 @@ local UI_TOOLKIT = {
 local Secrets = require("core.classes.host.Secrets")
 local Network = require("core.classes.host.Network")
 local Http = require("core.classes.host.Http")
+local Manifest = require("core.lib.ExtensionManifest")
 local Database = require("core.classes.host.Database")
 local Layout = require("core.classes.host.Layout")
 local Routing = require("core.classes.host.Routing")
@@ -165,6 +166,7 @@ function HostAPI:initialize(opts)
     self._tab_seq      = 0  -- counter for unique per-tab owner-id attributes
     self._owner_by_tab = {} -- tab-id string -> owner (robust active-tab resolution)
     self._manifest_by_owner = {}
+    self._org_http_by_owner = {}
     self._root_group_by_owner = {}  -- owner -> its org pack's tool group
     self._owner_by_extension_id = {}
     self._host_tabs = {}
@@ -219,17 +221,39 @@ function HostAPI:openDatabase(name, owner) return Database.openDatabase(self, na
 function HostAPI:dataDir(owner) return Database.dataDir(self, owner) end
 
 --- Mount an authenticated route under /ext/<manifest-id>. Requires "http".
+-- A trusted org pack extension declaring "http-public" may set `opts.public = true`.
 -- Returns an opaque handle or nil,error. owner is required.
 function HostAPI:addRoute(method, path, handler, opts, owner)
     return Http.addRoute(self, method, path, handler, opts, owner)
 end
 
---- Remove this owner's HTTP route. Returns false for another owner's handle.
+--- Create a file response for an extension declaring "http".
 function HostAPI:fileResponse(root, relative, opts, owner)
     return Http.fileResponse(self, root, relative, opts, owner)
 end
 
+--- Remove this owner's HTTP route. Returns false for another owner's handle.
 function HostAPI:removeRoute(handle, owner) return Http.removeRoute(self, handle, owner) end
+
+--- Issue or replace a bearer token. Requires headless mode and a trusted org
+-- pack extension declaring "http-tokens".
+-- @tparam string name Token name, up to 64 letters, digits, underscores, dots or hyphens.
+-- @tparam table owner Owning extension.
+-- @treturn[1] string Plaintext token, available only from this call.
+-- @treturn[2] nil
+-- @treturn[2] string Error.
+function HostAPI:issueHttpToken(name, owner) return Http.issueToken(self, name, owner) end
+
+--- Revoke an issued bearer token. Requires the same access as issueHttpToken.
+-- @tparam string name Token name.
+-- @tparam table owner Owning extension.
+-- @treturn boolean Whether the token was removed.
+function HostAPI:revokeHttpToken(name, owner) return Http.revokeToken(self, name, owner) end
+
+--- List issued bearer tokens. Requires the same access as issueHttpToken.
+-- @tparam table owner Owning extension.
+-- @treturn table Records with name, issued_at (Unix seconds) and issuer, or an empty list when unavailable.
+function HostAPI:listHttpTokens(owner) return Http.listTokens(self, owner) end
 
 function HostAPI:_closeDatabases() return Database.closeAll(self) end
 
@@ -255,6 +279,15 @@ function HostAPI:registerExtension(owner, manifest, entry)
         return nil, "duplicate extension id: " .. tostring(manifest.id)
     end
     self._manifest_by_owner[owner] = manifest
+    if entry and entry.trusted_org then
+        self._org_http_by_owner[owner] = {
+            issuer = manifest.id,
+            tokens = Manifest.hasCapability(manifest, "http-tokens"),
+            public = Manifest.hasCapability(manifest, "http-public"),
+        }
+    else
+        self._org_http_by_owner[owner] = nil
+    end
     self._root_group_by_owner[owner] = entry and entry.group or nil
     if type(manifest.id) == "string" and manifest.id ~= "" then
         self._owner_by_extension_id[manifest.id] = owner
@@ -1569,6 +1602,7 @@ function HostAPI:removeOwned(owner)
         self._owner_by_extension_id[manifest.id] = nil
     end
     self._manifest_by_owner[owner] = nil
+    self._org_http_by_owner[owner] = nil
     self._root_group_by_owner[owner] = nil
     self._route_handlers[owner] = nil
     self._route_serializers[owner] = nil

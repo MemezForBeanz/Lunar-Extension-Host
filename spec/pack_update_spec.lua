@@ -1,5 +1,6 @@
 local cjson = require("cjson")
 local OrgProfile = require("core.lib.OrgProfile")
+local OrgSources = require("core.lib.OrgSources")
 local PackInstall = require("core.lib.PackInstall")
 local PackSource = require("core.lib.PackSource")
 local PackUpdate = require("core.lib.PackUpdate")
@@ -124,6 +125,7 @@ end)
 local function helper(bootstrap)
 	local win = Path.new({ windows = true })
 	local plan = assert(PackInstall.plan({ manifest = manifest(), bootstrap = bootstrap, source = SOURCE,
+		install_origin = bootstrap and "manual" or nil,
 		archive = [[C:\Cache\pack.zip]] }, "1.8.0", win, [[C:\ProgramData\Lunar Extension Host]]))
 	local dirs, calls = { [plan.system] = true, [plan.root] = true }, {}
 	if not bootstrap then dirs[plan.live] = true end
@@ -146,6 +148,24 @@ local function helper(bootstrap)
 end
 
 describe("organization pack installation helper", function()
+	it("verifies the exact built-in first-install source and accepts a manual source", function()
+		local id, source = OrgSources.lookup("microchip.com")
+		local win = Path.new({ windows = true })
+		local req = { manifest = manifest({ id = id, file = id .. "-3.zip" }), bootstrap = true,
+			source = source, install_origin = "known_org" }
+		local function plan() return PackInstall.plan(req, "1.9.0", win, [[C:\ProgramData\Lunar Extension Host]]) end
+		assert.equal(source, assert(plan()).source)
+		req.source = source .. "-elsewhere"
+		assert.is_nil((plan()))
+		req.source, req.manifest = source, manifest()
+		assert.is_nil((plan()))
+		req.source, req.install_origin = SOURCE, nil
+		assert.is_nil((plan()))
+		req.install_origin = "startup"
+		assert.is_nil((plan()))
+		req.install_origin = "manual"
+		assert.equal(SOURCE, assert(plan()).source)
+	end)
 	it("plans destinations under profiles, checks compatibility and refuses unsafe ids", function()
 		local plan = helper(true)
 		assert.equal([[C:\ProgramData\Lunar Extension Host\profiles\example.installing]], plan.stage)

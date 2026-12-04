@@ -36,6 +36,46 @@ describe("HostAPI HTTP routes", function()
 		host._stopping, host._http_server = false, nil
 		assert.is_nil((host:addRoute("GET", "/x", function() end, nil, owner)))
 	end)
+	it("allows public routes only for trusted pack owners who declare both HTTP capabilities", function()
+		local handler = function() end
+		local capabilities = { "http", "http-public" }
+		host:registerExtension(owner, { id = "scanner", capabilities = capabilities }, { source = "org:example" })
+		assert.is_nil((host:addRoute("GET", "/open", handler, { public = true }, owner)))
+		host:registerExtension(owner, { id = "scanner", capabilities = { "http-public" } }, { trusted_org = true })
+		assert.is_nil((host:addRoute("GET", "/open", handler, { public = true }, owner)))
+		host:registerExtension(owner, { id = "scanner", capabilities = { "http" } }, { trusted_org = true })
+		assert.is_nil((host:addRoute("GET", "/open", handler, { public = true }, owner)))
+		host:registerExtension(owner, { id = "scanner", capabilities = capabilities }, { trusted_org = true })
+		assert.is_true(assert(host:addRoute("GET", "/open", handler, { public = true }, owner)).public)
+		assert.is_false(assert(host:addRoute("GET", "/private", handler, nil, owner)).public)
+	end)
+	it("gates all token management methods on trusted pack origin, capability and headless mode", function()
+		local listed = { { name = "device", issued_at = 17, issuer = "scanner" } }
+		server.issued_tokens = {
+			issue = function(_, name, issuer) assert.same({ "device", "scanner" }, { name, issuer }); return "token" end,
+			revoke = function(_, name) return name == "device" end,
+			list = function() return listed end,
+		}
+		local function denied()
+			assert.is_nil((host:issueHttpToken("device", owner)))
+			assert.is_false(host:revokeHttpToken("device", owner))
+			assert.same({}, host:listHttpTokens(owner))
+		end
+		local manifest = { id = "scanner", capabilities = { "http-tokens" } }
+		host:registerExtension(owner, manifest, { source = "org:example" })
+		denied()
+		host:registerExtension(owner, { id = "scanner", capabilities = { "http" } }, { trusted_org = true })
+		denied()
+		host:registerExtension(owner, manifest, { trusted_org = true })
+		host.mode = "gui"
+		denied()
+		host.mode = "headless"
+		assert.equal("token", host:issueHttpToken("device", owner))
+		assert.is_true(host:revokeHttpToken("device", owner))
+		assert.same(listed, host:listHttpTokens(owner))
+		host:removeOwned(owner)
+		denied()
+	end)
 end)
 
 describe("HTTP token files", function()

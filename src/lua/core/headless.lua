@@ -177,7 +177,8 @@ function M.extension_roots(dir, profile, opts)
 	local path = require("core.platform").path
 	local roots = { { dir = path:join(dir, "plugins"), source = "built-in" } }
 	if profile and (profile.trusted or opts.dev) then
-		roots[#roots + 1] = { dir = path:join(profile.dir, "extensions"), source = "org:" .. profile.id }
+		roots[#roots + 1] = { dir = path:join(profile.dir, "extensions"), source = "org:" .. profile.id,
+			trusted_org = profile.trusted }
 	end
 	for _, extra in ipairs(opts.extensions or {}) do
 		roots[#roots + 1] = { dir = extra, source = "dev:" .. extra }
@@ -204,6 +205,9 @@ function M.boot(opts)
 	log.configure({ level = opts.log_level or "INFO" })
 	local hlog = log.get("headless")
 	local server
+	if opts.state_dir ~= nil and (opts.state_dir == "" or opts.state_dir:find("\0", 1, true)) then
+		return nil, "--state-dir requires a directory"
+	end
 	if (opts.tls_cert ~= nil) ~= (opts.tls_key ~= nil) then
 		return nil, "--tls-cert and --tls-key must be supplied together"
 	end
@@ -219,18 +223,24 @@ function M.boot(opts)
 			return nil, "--listen on a non-loopback address requires --tls-cert and --tls-key"
 		end
 		if not opts.tokens_file then return nil, "--listen requires --tokens-file" end
-		local tokens, err = require("core.lib.HttpTokens").load(opts.tokens_file)
+		local HttpTokens = require("core.lib.HttpTokens")
+		local tokens, err = HttpTokens.load(opts.tokens_file)
 		if not tokens then return nil, err end
+		local dir = opts.state_dir or require("core.classes.host.Database").defaultStateDir()
+		local issued, warning
+		if dir then
+			issued, warning = HttpTokens.openIssued(dir, tokens)
+		else
+			warning = "issued HTTP token store disabled: set --state-dir (no home or XDG_STATE_HOME)"
+		end
+		if warning then hlog:warn(warning) end
 		server = require("core.lib.HttpServer").new({ host = address, port = port, tokens = tokens,
+			issued_tokens = issued,
 			tls = opts.tls_cert and { certificate = opts.tls_cert, key = opts.tls_key } or nil,
 			log = function(level, message) hlog[level](hlog, message) end })
 	elseif opts.tokens_file then
 		return nil, "--tokens-file requires --listen"
 	end
-	if opts.state_dir ~= nil and (opts.state_dir == "" or opts.state_dir:find("\0", 1, true)) then
-		return nil, "--state-dir requires a directory"
-	end
-
 	local profile, info = opts.profile, nil
 	if profile == nil then
 		profile, info = M.resolve_profile(opts)

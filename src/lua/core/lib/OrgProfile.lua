@@ -453,14 +453,15 @@ end
 -- @treturn[1] table The selected profile.
 -- @treturn[2] nil When the install should run neutral.
 -- @treturn table Diagnostics: `{ reason = string, errors = { string, ... },
---   warnings = { string, ... }, available = { id, ... } }`. `reason` is one of
+--   warnings = { string, ... }, available = { id, ... }, machine_installed = bool,
+--   policy = table|nil }`. `reason` is one of
 --   `"assigned"`, `"domain"`, `"user-selected"`, `"none"`, `"ambiguous"` or
 --   `"assigned-missing"`.
 function M.resolve(opts)
 	opts = opts or {}
 	local fs = opts.fs or default_fs
 	local roots = opts.roots or M.roots({ env = opts.env })
-	local info = { errors = {}, warnings = {}, available = {} }
+	local info = { errors = {}, warnings = {}, available = {}, machine_installed = false }
 	if opts.dev_select == "*" then
 		local dir = (opts.env or os.getenv)("LUNAR_PROFILE_DIR")
 		roots = dir and dir ~= "" and { { dir = dir, trusted = false } } or {}
@@ -485,6 +486,9 @@ function M.resolve(opts)
 		local names, derr = fs.dirs(root.dir)
 		if derr then info.errors[#info.errors + 1] = root.dir .. ": cannot list (" .. derr .. ")" end
 		if root.trusted and #names > 0 then
+			for _, name in ipairs(names) do
+				if M.valid_id(name) then info.machine_installed = true; break end
+			end
 			local ok, why = protected({ parent_of(root.dir) or root.dir, root.dir })
 			if not ok then
 				info.errors[#info.errors + 1] = "ignoring installed profiles: " .. why
@@ -535,6 +539,29 @@ function M.resolve(opts)
 		end
 	end
 
+	-- Read machine policy even when no installed pack can satisfy it.
+	local assigned
+	for _, root in ipairs(roots) do
+		local parent = root.trusted and parent_of(root.dir)
+		local file = parent and join(parent, "policy.json")
+		local text = file and fs.read(file)
+		if text then
+			local ok, why = protected({ parent, file })
+			if ok then
+				local policy, err = decode_json(text)
+				if policy then
+					if not info.policy then info.policy = policy end
+					if not assigned and type(policy.profile) == "string" then assigned = policy.profile end
+				else
+					info.errors[#info.errors + 1] = "ignoring policy.json: " .. err
+				end
+			else
+				info.errors[#info.errors + 1] = "ignoring policy.json: " .. why
+			end
+		end
+	end
+	if assigned then info.policy.profile = assigned end
+
 	-- 0. Development override (dev builds only; see main.lua).
 	if opts.dev_select == "*" then
 		table.sort(untrusted, function(a, b) return a.id < b.id end)
@@ -571,30 +598,16 @@ function M.resolve(opts)
 	end
 
 	-- 1. Explicit assignment, read from and resolved against trusted roots only.
-	for _, root in ipairs(roots) do
-		local parent = root.trusted and parent_of(root.dir)
-		local text = parent and fs.read(join(parent, "policy.json"))
-		if text then
-			local ok, why = protected({ parent, join(parent, "policy.json") })
-			if not ok then
-				info.errors[#info.errors + 1] = "ignoring policy.json: " .. why
-				text = nil
-			end
+	if assigned then
+		local p = trusted_by_id[assigned]
+		if p then
+			info.reason = "assigned"
+			return p, info
 		end
-		if text then
-			local policy = decode_json(text)
-			if type(policy) == "table" and type(policy.profile) == "string" then
-				local p = trusted_by_id[policy.profile]
-				if p then
-					info.reason = "assigned"
-					return p, info
-				end
-				info.reason = "assigned-missing"
-				info.errors[#info.errors + 1] = "policy.json assigns profile " .. policy.profile
-					.. ", which is not installed in a trusted location"
-				return nil, info
-			end
-		end
+		info.reason = "assigned-missing"
+		info.errors[#info.errors + 1] = "policy.json assigns profile " .. assigned
+			.. ", which is not installed in a trusted location"
+		return nil, info
 	end
 
 	-- 2. DNS domain. Trusted profiles are matched first, so a dev profile can't

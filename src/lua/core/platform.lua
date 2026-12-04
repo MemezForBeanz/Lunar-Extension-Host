@@ -99,6 +99,11 @@ end
 M.temp_dir = backend.temp_dir
 M.home_dir = backend.home_dir
 M.dns_domain = backend.dns_domain
+--- DNS name of the Windows machine's joined Active Directory domain, or nil.
+-- @treturn string|nil
+function M.joined_domain()
+	if backend.joined_domain then return backend.joined_domain() end
+end
 M.replace_file = backend.replace_file
 M.open = backend.open
 M.register_font = backend.register_font
@@ -149,6 +154,15 @@ M.secure_write = backend.secure_write
 M.secure_remove = backend.secure_remove
 M.secure_symlink = backend.secure_symlink
 M.secure_parent = backend.secure_parent
+
+--- Read a bounded, regular, service-owned private file. An absent file gives nil.
+M.read_private_file = backend.read_private_file
+--- Atomically replace a service-owned private file with a same-directory temp file.
+M.write_private_file = backend.write_private_file
+--- Return bytes from the OS CSPRNG, or nil on failure.
+M.random_bytes = backend.random_bytes
+--- Return a binary SHA-256 digest, or nil on failure.
+M.sha256 = backend.sha256
 
 --- `set_mode(file, mode)`: set a file's permission bits (`tonumber("755", 8)`).
 -- POSIX only; Windows has no such bits and reports success without doing anything.
