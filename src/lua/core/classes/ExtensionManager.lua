@@ -64,7 +64,8 @@ end
 
 --- Create a new ExtensionManager.
 -- @tparam string|table roots One plugins folder, or a list of roots
---   `{ dir = string, source = string, create = boolean }` in load order. A root
+--   `{ dir = string, source = string, create = boolean, trusted_org = boolean }`
+--   in load order. Only the host sets `trusted_org` for verified pack roots. A root
 --   with `create = true` is created if missing (the built-in folder); other
 --   missing roots are skipped.
 -- @usage
@@ -84,7 +85,7 @@ end
 
 --- Discover plugin entry points under every root.
 -- Returns entry tables `{ path, dir, manifest_path, default_id, default_name,
--- source, group }`, root by root in order, each root's entries sorted by path.
+-- source, group, trusted_org }`, root by root in order, each root's entries sorted by path.
 -- `group` is the root's tab group (an org pack's `tool_group`), if any.
 -- @local
 function ExtensionManager:_discover()
@@ -97,6 +98,7 @@ function ExtensionManager:_discover()
             for _, e in ipairs(entries) do
                 e.source = root.source or root.dir
                 e.group = root.group
+                e.trusted_org = root.trusted_org
                 all[#all + 1] = e
             end
         end

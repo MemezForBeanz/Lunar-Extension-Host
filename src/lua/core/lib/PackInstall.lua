@@ -1,6 +1,7 @@
 --- Archive checks and transaction used by the elevated organization pack helper.
 local bit = require("bit")
 local OrgProfile = require("core.lib.OrgProfile")
+local OrgSources = require("core.lib.OrgSources")
 local PackSource = require("core.lib.PackSource")
 local PackUpdate = require("core.lib.PackUpdate")
 local Updater = require("core.lib.Updater")
@@ -73,10 +74,15 @@ function M.plan(request, app_version, paths, system_dir)
 	if not order or order < 0 then return nil, "Update Lunar first. This pack requires Lunar " .. manifest.min_lunar end
 	local source = PackSource.parse(request.source)
 	if not source then return nil, "Invalid pack source" end
+	if request.bootstrap and request.install_origin ~= "manual"
+		and (request.install_origin ~= "known_org" or not OrgSources.isKnownSource(manifest.id, source.location)) then
+		return nil, "First installation requires a known organization source or a manual request"
+	end
 	if not system_dir then return nil, "The machine data directory is unavailable" end
 	local root = paths:join(system_dir, "profiles")
 	local id = manifest.id
-	return { manifest = manifest, source = source.location, bootstrap = request.bootstrap, archive = request.archive,
+	return { manifest = manifest, source = source.location, bootstrap = request.bootstrap,
+		install_origin = request.install_origin, archive = request.archive,
 		system = system_dir, root = root, live = paths:join(root, id), previous = paths:join(root, id .. ".previous"),
 		stage = paths:join(root, id .. ".installing"), scratch = paths:join(root, "." .. id .. ".pack-stage"),
 		lock = paths:join(root, "." .. id .. ".pack-lock") }

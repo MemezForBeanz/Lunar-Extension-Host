@@ -93,8 +93,8 @@ local fs = {
 
 --- Install or update an organization pack, running elevated (`--apply-org-pack`).
 -- Rebuilds every destination from the OS and the validated pack id; the payload
--- names only the staged archive, the manifest and the source.
--- @tparam string payload base64 JSON `{ manifest, archive, bootstrap, source }`.
+-- names the staged archive, manifest, publisher source and install origin.
+-- @tparam string payload base64 JSON `{ manifest, archive, bootstrap, source, install_origin }`.
 -- @treturn[1] boolean true when the pack was installed.
 -- @treturn[2] nil
 -- @treturn[2] string why it was refused or failed.

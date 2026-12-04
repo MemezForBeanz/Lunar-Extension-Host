@@ -121,8 +121,8 @@ local Updater = require("core.lib.Updater")
 -- =======================================================================
 
 -- Which organization this install belongs to (core.lib.OrgProfile). nil means
--- neutral Lunar: no org branding, no org endpoints, no update checks. Resolved
--- from local files only, so startup never waits on the network.
+-- neutral Lunar, with its own branding and tools. The profile is resolved from
+-- local files before the background pack check starts.
 local ORG_PROFILE, ORG_INFO
 
 -- The pack chosen with the command bar's Load Org Pack. Read straight from the file:
@@ -142,11 +142,14 @@ do
 	-- A broken profile install must never stop the app from starting.
 	-- LUNAR_PROFILE=<id> picks a profile by hand, but only in a dev build: an
 	-- installed build never lets an environment variable choose its org.
+	local joined_domain = platform.joined_domain()
 	local ok, profile, info = pcall(OrgProfile.resolve, {
 		dev_select = DEV_BUILD and os.getenv("LUNAR_PROFILE") or nil,
 		user_select = saved_pack_pick(),
+		domain = joined_domain,
 	})
 	if ok then
+		info.joined_domain = joined_domain
 		ORG_PROFILE, ORG_INFO = profile, info
 	else
 		ORG_INFO = { reason = "error", errors = { tostring(profile) }, warnings = {}, available = {} }
@@ -157,7 +160,7 @@ local ORG_PROFILES = ORG_PROFILE and (ORG_PROFILE.profiles or { ORG_PROFILE }) o
 
 -- The same in every org: an org shows up as its tool group, not a rename.
 local APP_TITLE = "Lunar Extension Host"
-local APP_VERSION = "1.8.0"
+local APP_VERSION = "1.9.0"
 -- Application install directory: the folder containing the executable, provided by
 -- the C host as the LUNAR_EXE_DIR global. Stable regardless of the process working
 -- directory, so bundled resources like plugins/ resolve reliably (see exe_dir_or_fail).
@@ -287,6 +290,7 @@ for _, profile in ipairs(ORG_PROFILES) do
 			dir = platform.path:join(profile.dir, "extensions"),
 			source = "org:" .. profile.id,
 			group = profile.tool_group,
+			trusted_org = profile.trusted,
 		}
 	end
 end
@@ -432,6 +436,12 @@ local update_check = UpdateCheck.new({
 	app_title = APP_TITLE,
 	app_version = APP_VERSION,
 	pack_profile = ORG_PROFILE,
+	pack_discovery = platform.is_windows and ORG_INFO.reason ~= "dev-all" and ORG_INFO.reason ~= "error" and {
+		installed = ORG_INFO.machine_installed,
+		policy = ORG_INFO.policy,
+		joined_domain = ORG_INFO.joined_domain,
+	},
+	settings = settings_mgr,
 	installed = function()
 		local installed = {}
 		for _, ext in ipairs(ext_mgr.extensions or {}) do

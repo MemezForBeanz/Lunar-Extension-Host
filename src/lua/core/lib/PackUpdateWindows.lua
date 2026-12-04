@@ -272,7 +272,7 @@ end
 --- Hand a staged pack to a detached relauncher: it waits for Lunar to exit, runs
 -- `--apply-org-pack` elevated, deletes the staged zip and starts Lunar again.
 -- Refused unless Lunar runs from an administrator-protected folder.
--- @tparam table result the check result (`manifest`, `bootstrap`, `source`).
+-- @tparam table result the check result with a first install's `install_origin`.
 -- @tparam table staged `{ path }` from `stage`.
 -- @treturn[1] boolean true when the relauncher started.
 -- @treturn[2] nil
@@ -288,7 +288,7 @@ function M.launch(result, staged)
 	if not manifest then return nil, err end
 	manifest.version = string.format("%.0f", manifest.version)
 	local payload = mime.b64(cjson.encode({ manifest = manifest, archive = staged.path,
-		bootstrap = result.bootstrap, source = result.source }))
+		bootstrap = result.bootstrap, source = result.source, install_origin = result.install_origin }))
 	local script = table.concat({
 		"$ErrorActionPreference = 'Stop'",
 		"$env:PSModulePath = Join-Path $PSHOME 'Modules'",

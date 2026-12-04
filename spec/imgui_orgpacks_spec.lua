@@ -9,7 +9,7 @@ local CASES = {
 	{ "orgb/extensions/logparser", 1, 1, 0, 7, 1 },
 	{ "orgb/extensions/scanchainparser", 1, 1, 2, 13, 1 },
 	{ "orgb/extensions/orgb-theme", 1, 1, 0, 6, 1 },
-	{ "orga/extensions/scantool", 1, 2, 10, 16, 1 }, -- council redesign: two pages
+	{ "orga/extensions/scantool", 1, 2, 9, 15, 1, 6 }, -- scan, runs, reviews and approval share a tab
 	{ "orga/extensions/orga-theme", 1, 1, 0, 6, 1 },
 	{ "orga/extensions/timeclock", 1, 1, 12, 16, 1 }, -- sign-in, forget and website moved into a menu
 }
@@ -29,7 +29,7 @@ describe("organization packs on the ImGui host", function()
 			assert.is_true(clicked >= case[4])
 			assert.is_true(report.callbacks >= case[5])
 			assert.is_true(report.texts >= case[6])
-			assert.is_true(routes >= 0)
+			if case[7] then assert.is_true(routes >= case[7]) end
 			assert.are.same({}, warnings)
 		end)
 	end

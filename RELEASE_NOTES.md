@@ -1,5 +1,21 @@
 # Lunar Extension Host release notes
 
+## 1.9.0
+
+- On Windows PCs joined to a known Active Directory domain, Lunar offers to install
+  the organization's tools after verifying the download. Installation needs one
+  administrator prompt and restarts Lunar. **Not now** skips that pack version
+  on future launches. **Check for Updates** and **Install organization pack...**
+  let you revisit the offer. Administrators can set `org_pack_auto_install` to
+  `false` in the machine's `policy.json` to turn off automatic discovery.
+- Trusted organization pack extensions can issue, replace and revoke bearer tokens
+  in the headless host with the `http-tokens` capability. Changes take effect
+  immediately. Lunar saves token hashes in the headless state directory and keeps
+  accepting administrator-file tokens if the issued-token file cannot be loaded.
+- Trusted organization pack extensions that declare `http` and `http-public`
+  can register public HTTP routes. Request handlers receive the peer IP in
+  `req.remote`.
+
 ## 1.8.0
 
 Organization packs install and update themselves from their organization's share.

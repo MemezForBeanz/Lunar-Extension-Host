@@ -74,7 +74,8 @@ local function backend(opts)
 end
 
 --- Start a check. `done` receives available, up_to_date, or unavailable.
--- `installed_version` and `opts.installed_id` are nil for a first install.
+-- `installed_version` is nil for a first install. Set `opts.installed_id` if
+-- the publisher must provide a particular pack id.
 function M.check(source, installed_version, app_version, opts, done)
 	local transport, why = backend(opts)
 	if not transport then return done(M.unavailable(why, "unsupported")) end

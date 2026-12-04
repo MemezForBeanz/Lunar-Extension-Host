@@ -26,6 +26,7 @@ if ffi then
 		long read(int fd, void *buf, unsigned long count);
 		long write(int fd, const void *buf, unsigned long count);
 		int close(int fd);
+		unsigned int geteuid(void);
 	]])
 end
 
@@ -60,8 +61,12 @@ local function parent_fd(path, create, made)
 			end
 			nextfd = ffi.C.openat(fd, part, O_RDONLY + O_DIRECTORY + O_NOFOLLOW)
 		end
+		local code = ffi.errno()
 		ffi.C.close(fd)
-		if nextfd < 0 then return nil, nil, fs_error(current) end
+		if nextfd < 0 then
+			ffi.errno(code)
+			return nil, nil, fs_error(current), code
+		end
 		fd = nextfd
 	end
 	return fd, parts[#parts]
@@ -100,11 +105,11 @@ function M.secure_read(path)
 	return table.concat(chunks)
 end
 
-function M.secure_write(path, content, source, mode, replace)
+function M.secure_write(path, content, source, mode, replace, temp_suffix)
 	local fd, leaf, err = parent_fd(path)
 	if not fd then return nil, err end
-	local tmp = leaf .. ".lunar-new"
-	local out = ffi.C.openat(fd, tmp, O_WRONLY + O_CREAT + O_EXCL + O_NOFOLLOW, tonumber("600", 8))
+	local tmp = leaf .. (temp_suffix or ".lunar-new")
+	local out = ffi.C.openat(fd, tmp, O_WRONLY + O_CREAT + O_EXCL + O_NOFOLLOW, ffi.cast("unsigned int", 384))
 	if out < 0 then ffi.C.close(fd) return nil, fs_error(path .. ".lunar-new") end
 	local function fail(why)
 		ffi.C.close(out)
@@ -125,8 +130,12 @@ function M.secure_write(path, content, source, mode, replace)
 	end
 	if ffi.C.fchmod(out, mode or tonumber("644", 8)) ~= 0 then return fail(fs_error(path)) end
 	ffi.C.close(out)
-	local rc = replace and ffi.C.renameat(fd, tmp, fd, leaf)
-		or ffi.C.renameat2(fd, tmp, fd, leaf, 1)  -- RENAME_NOREPLACE
+	local rc
+	if replace then
+		rc = ffi.C.renameat(fd, tmp, fd, leaf)
+	else
+		rc = ffi.C.renameat2(fd, tmp, fd, leaf, 1) -- RENAME_NOREPLACE
+	end
 	if rc ~= 0 then
 		ffi.C.unlinkat(fd, tmp, 0)
 		ffi.C.close(fd)
@@ -134,6 +143,82 @@ function M.secure_write(path, content, source, mode, replace)
 	end
 	ffi.C.close(fd)
 	return true
+end
+
+--- Read a bounded regular file owned by the effective user and mode 0600.
+-- @treturn string|nil Content.
+-- @treturn string|nil Error, or nil if the path is absent.
+function M.read_private_file(path, limit)
+	if not ffi or ffi.os ~= "Linux" then return nil, "private file checks unavailable" end
+	local parent, leaf, err, code = parent_fd(path)
+	if not parent then
+		if code == 2 then return nil end -- ENOENT
+		return nil, err
+	end
+	local fd = ffi.C.openat(parent, leaf, O_RDONLY + O_NOFOLLOW + 2048 + 524288) -- NONBLOCK | CLOEXEC
+	code = ffi.errno()
+	ffi.C.close(parent)
+	if fd < 0 then
+		if code == 2 then return nil end
+		return nil, "cannot open private file"
+	end
+	local attr = require("lfs").attributes("/proc/self/fd/" .. fd)
+	if not attr or attr.mode ~= "file" or attr.uid ~= tonumber(ffi.C.geteuid()) or attr.permissions ~= "rw-------" then
+		ffi.C.close(fd)
+		return nil, "private file must be a regular file owned by the service user with mode 0600"
+	end
+	local chunks, size, buffer = {}, 0, ffi.new("char[4096]")
+	while size <= limit do
+		local n = tonumber(ffi.C.read(fd, buffer, math.min(4096, limit + 1 - size)))
+		if n < 0 then ffi.C.close(fd); return nil, "cannot read private file" end
+		if n == 0 then break end
+		size = size + n
+		chunks[#chunks + 1] = ffi.string(buffer, n)
+	end
+	ffi.C.close(fd)
+	if size > limit then return nil, "private file exceeds its size limit" end
+	return table.concat(chunks)
+end
+
+--- Atomically replace a service-owned file, creating it with mode 0600.
+-- @tparam string path Absolute destination path.
+-- @tparam string content File contents.
+-- @tparam string suffix Unique temporary suffix in the same directory.
+-- @treturn boolean|nil
+-- @treturn string|nil Error.
+function M.write_private_file(path, content, suffix)
+	if not ffi or ffi.os ~= "Linux" then return nil, "private file writes unavailable" end
+	return M.secure_write(path, content, nil, tonumber("600", 8), true, suffix)
+end
+
+--- Read bytes from the operating system's CSPRNG.
+-- @treturn string|nil Random bytes, or nil on failure.
+function M.random_bytes(count)
+	local stream = io.open("/dev/urandom", "rb")
+	if not stream then return nil end
+	local bytes = stream:read(count)
+	stream:close()
+	if bytes and #bytes == count then return bytes end
+end
+
+local libcrypto
+
+--- Compute a binary SHA-256 digest using the system's OpenSSL.
+-- @treturn string|nil The 32-byte digest, or nil if unavailable.
+function M.sha256(data)
+	if not ffi then return nil end
+	if libcrypto == nil then
+		pcall(ffi.cdef, "unsigned char *SHA256(const unsigned char *, size_t, unsigned char *);")
+		libcrypto = false
+		for _, name in ipairs({ "libcrypto.so.3", "libcrypto.so.1.1", "crypto" }) do
+			local ok, lib = pcall(ffi.load, name)
+			if ok then libcrypto = lib; break end
+		end
+	end
+	if not libcrypto then return nil end
+	local buffer = ffi.new("unsigned char[32]")
+	local ok, result = pcall(function() return libcrypto.SHA256(data, #data, buffer) end)
+	if ok and result ~= nil then return ffi.string(buffer, 32) end
 end
 
 function M.secure_remove(path, directory)
