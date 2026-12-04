@@ -66,7 +66,9 @@ end
 local fs = {
 	secure = secure,
 	secure_tree = protected_tree,
-	exists = function(path) return lfs.symlinkattributes(path) ~= nil end,
+	-- Ask for one attribute: on Windows, lfs.symlinkattributes(path) with no
+	-- request name raises for any path that exists.
+	exists = function(path) return lfs.symlinkattributes(path, "mode") ~= nil end,
 	mkdir = function(path)
 		local ok, why = win.admin_mkdir(path)
 		if not ok then return nil, why end
@@ -90,6 +92,9 @@ local fs = {
 		return archive_job({ op = "extract", archive = protected_archive(plan), dir = plan.stage })
 	end,
 }
+
+-- File operations the elevated install uses, exposed for specs.
+M._fs = fs
 
 --- Install or update an organization pack, running elevated (`--apply-org-pack`).
 -- Rebuilds every destination from the OS and the validated pack id; the payload

@@ -1,5 +1,12 @@
 # Lunar Extension Host release notes
 
+## 1.9.1
+
+- Fixed organization pack updates on Windows. The elevated install step crashed
+  ("attempt to index a nil value") whenever the machine's profiles folder already
+  existed, so a pack could be installed once but never updated, and the first
+  install left a `.<id>.pack-stage` folder behind. The next update removes it.
+
 ## 1.9.0
 
 - On Windows PCs joined to a known Active Directory domain, Lunar offers to install
