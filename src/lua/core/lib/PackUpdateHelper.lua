@@ -91,6 +91,13 @@ local fs = {
 	end,
 }
 
+--- Install or update an organization pack, running elevated (`--apply-org-pack`).
+-- Rebuilds every destination from the OS and the validated pack id; the payload
+-- names only the staged archive, the manifest and the source.
+-- @tparam string payload base64 JSON `{ manifest, archive, bootstrap, source }`.
+-- @treturn[1] boolean true when the pack was installed.
+-- @treturn[2] nil
+-- @treturn[2] string why it was refused or failed.
 function M.apply(payload)
 	if not platform.is_windows then return nil, "Organization pack installation is not supported yet on this platform" end
 	if type(payload) ~= "string" or #payload > 16384 then return nil, "Invalid pack installation request" end
@@ -108,6 +115,10 @@ function M.apply(payload)
 	return PackInstall.apply(plan, fs)
 end
 
+--- Sign in to a pack's UNC server (`--org-pack-login`) and save the credential.
+-- Reads `{ source, user, password }` as JSON on stdin and prints one ProcessJob
+-- result line.
+-- @treturn number process exit code: 0 when signed in, 1 otherwise.
 function M.login()
 	local ok, data = pcall(cjson.decode, io.read("*a"))
 	local folder = ok and type(data) == "table" and PackSource.parse(data.source)

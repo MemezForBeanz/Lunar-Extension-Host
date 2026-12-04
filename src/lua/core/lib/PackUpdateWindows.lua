@@ -142,6 +142,13 @@ local function powershell(script)
 		"-EncodedCommand", win.encode_powershell(script) }, system
 end
 
+--- ProcessJob options that run the bundled transport script on one request.
+-- @tparam table plan the request (`op` = `manifest`, `download`, `verify` or `extract`).
+-- @tparam number timeout seconds before the job is stopped.
+-- @tparam function done called as `done(data)` or `done(nil, reason, code)`.
+-- @treturn[1] table job options for `ProcessJob.start` or `host:startJob`.
+-- @treturn[2] nil
+-- @treturn[2] string why PowerShell could not be located.
 function M.job_options(plan, timeout, done)
 	local argv, cwd = powershell(M.SCRIPT)
 	if not argv then return nil, cwd end
@@ -154,6 +161,11 @@ function M.job_options(plan, timeout, done)
 		end }
 end
 
+--- Read `pack.json` from a parsed source, size-limited.
+-- @tparam table opts `{ host }`, the host that runs the job.
+-- @tparam table folder a source from `PackSource.parse`.
+-- @tparam function done called as `done(body)` or `done(nil, reason, code)`.
+-- @return the started job, or nil and an error.
 function M.read_manifest(opts, folder, done)
 	local job, err = M.job_options({ op = "manifest", limit = PackUpdate.MAX_MANIFEST,
 		location = folder.location .. folder.separator .. "pack.json" }, 15, function(data, reason, code)
@@ -167,6 +179,10 @@ function M.read_manifest(opts, folder, done)
 	return opts.host:startJob(job)
 end
 
+--- Whether a path is an absolute local drive path with no device names, streams or
+-- trailing dots, so it can be handed to the elevated helper.
+-- @tparam string path the path to check.
+-- @treturn boolean
 function M.local_path(path)
 	if type(path) ~= "string" or #path > 1024 or not path:match("^%a:\\[^\\]")
 		or path:sub(3):find('[/:*?"<>|%c]') or path:find("\\\\", 1, true) then return false end
@@ -176,11 +192,20 @@ function M.local_path(path)
 	return true
 end
 
+--- Delete a staged pack and its private cache folder.
+-- @tparam table staged `{ path }` from `stage`.
 function M.discard(staged)
 	os.remove(staged.path)
 	lfs.rmdir(platform.path:dirname(staged.path))
 end
 
+--- Download a pack into the local update cache, checking its size, SHA-256 and the
+-- version in its profile.json against the manifest.
+-- @tparam table opts `{ host }`.
+-- @tparam table folder a source from `PackSource.parse`.
+-- @tparam table manifest a manifest from `PackUpdate.validate_manifest`.
+-- @tparam function done called as `done(staged)` (`{ path, name }`) or `done(nil, reason, code)`.
+-- @return the started job, or nil and an error.
 function M.stage(opts, folder, manifest, done)
 	local cache = platform.path:join(platform.cache_dir(), "updates", "packs")
 	if not M.local_path(cache) then return nil, "The pack cache must be a local Windows folder" end
@@ -215,6 +240,13 @@ function M.stage(opts, folder, manifest, done)
 	return job, why
 end
 
+--- Sign in to a UNC source's server through `--org-pack-login`.
+-- @tparam table opts `{ host }`.
+-- @tparam table folder a UNC source from `PackSource.parse`.
+-- @tparam string user account name.
+-- @tparam string password password, sent on stdin only.
+-- @tparam function done called as `done(ok, summary)`.
+-- @return the started job, or nil and an error.
 function M.connect(opts, folder, user, password, done)
 	return opts.host:startJob({ argv = { LUNAR_EXE_PATH, "--org-pack-login" }, timeout = 25,
 		stdin = cjson.encode({ source = folder.location, user = user, password = password }),
@@ -237,6 +269,14 @@ local function protected_executable(exe)
 	return true
 end
 
+--- Hand a staged pack to a detached relauncher: it waits for Lunar to exit, runs
+-- `--apply-org-pack` elevated, deletes the staged zip and starts Lunar again.
+-- Refused unless Lunar runs from an administrator-protected folder.
+-- @tparam table result the check result (`manifest`, `bootstrap`, `source`).
+-- @tparam table staged `{ path }` from `stage`.
+-- @treturn[1] boolean true when the relauncher started.
+-- @treturn[2] nil
+-- @treturn[2] string why it could not start.
 function M.launch(result, staged)
 	local exe, pid = LUNAR_EXE_PATH, tonumber(LUNAR_PID)
 	if win.shell_blocked() then return nil, "Restart is disabled in this session" end
