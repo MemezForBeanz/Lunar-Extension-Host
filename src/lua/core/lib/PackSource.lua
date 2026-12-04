@@ -1,6 +1,11 @@
 --- Locations supported by organization pack publishers.
 local M = {}
 
+--- Parse a pack source: a UNC folder (`\\server\share\path`) or an HTTPS URL.
+-- @tparam string value the source as written in profile.json or typed by the user.
+-- @treturn[1] table `{ location, separator, server }` (`server` only for UNC), normalized
+--   without a trailing separator.
+-- @treturn[2] nil when the value is not a supported, well-formed source.
 function M.parse(value)
 	if type(value) ~= "string" or #value > 2048 or value:find("[%c]") then return nil end
 	local server, folder = value:match("^\\\\([%w][%w.-]*)\\(.+)$")
