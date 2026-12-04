@@ -215,3 +215,15 @@ describe("organization pack installation helper", function()
 		assert.is_nil((PackInstall.apply(plan, fs)))
 	end)
 end)
+
+describe("elevated install file checks", function()
+	it("reports existing folders and files without raising", function()
+		-- lfs.symlinkattributes(path) with no request name raises on Windows for
+		-- any existing path; that made every pack update fail.
+		local fs = require("core.lib.PackUpdateHelper")._fs
+		local dir = os.getenv("TEMP") or os.getenv("TMPDIR") or "/tmp"
+		assert.is_true(fs.exists(dir))
+		assert.is_true(fs.exists("spec/pack_update_spec.lua"))
+		assert.is_false(fs.exists(dir .. "/lunar-no-such-path-" .. tostring(os.time())))
+	end)
+end)
