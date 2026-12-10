@@ -327,9 +327,13 @@ end
 local scheduler = { jobs = {}, timer = nil }
 
 --- Pump every attached job once (the timer's tick; exposed for tests).
+-- A job callback may open a dialog, whose loop ticks again, and may start jobs. So
+-- this walks a copy and only ever takes finished jobs off the live list.
 function M.tick()
-	local still = {}
-	for _, job in ipairs(scheduler.jobs) do
+	local jobs = scheduler.jobs
+	local pass = {}
+	for i, job in ipairs(jobs) do pass[i] = job end
+	for _, job in ipairs(pass) do
 		local ok, more = pcall(job.pump, job)
 		if not ok then
 			-- A bug in the job machinery itself: fail the job, never "cancelled".
@@ -337,10 +341,13 @@ function M.tick()
 			pcall(job._finish, job, more)
 			more = false
 		end
-		if more then still[#still + 1] = job end
+		if not more then
+			for i = #jobs, 1, -1 do
+				if jobs[i] == job then table.remove(jobs, i) end
+			end
+		end
 	end
-	scheduler.jobs = still
-	if #still == 0 and scheduler.timer then scheduler.timer.run = "NO" end
+	if #jobs == 0 and scheduler.timer then scheduler.timer.run = "NO" end
 end
 
 --- Number of jobs the shared timer is driving.
