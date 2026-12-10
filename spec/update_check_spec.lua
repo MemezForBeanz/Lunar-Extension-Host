@@ -249,6 +249,37 @@ describe("UpdateCheck organization packs", function()
 		assert.is_true(log.exited)
 	end)
 
+	it("finishes a pack download approved in a dialog the check itself opened", function()
+		-- The check and the download are real jobs on the shared timer, which keeps
+		-- ticking inside the approval dialog. The download must survive that.
+		local ProcessJob = require("core.lib.ProcessJob")
+		local fake_iup = { DEFAULT = -2, timer = function(t) return t end }
+		local function job(done)
+			local reads = 0
+			local proc = { read = function() return nil end, kill = function() return true end, close = function() end,
+				poll = function() reads = reads + 1; return reads > 2 and 0 or nil end }
+			local started = assert(ProcessJob.start({ argv = { "tool" }, process = { spawn = function() return proc end }, on_exit = done }))
+			started:attach_timer(fake_iup)
+			return started
+		end
+		local launched
+		local check, log, iup = setup({ latest = "1.9.8", pack_profile = profile, pack_api = {
+			check = function(_, _, _, _, done) return job(function() done(available(false)) end) end,
+			stage = function(_, _, done) return job(function() done({ name = "Example", path = "pack.zip" }) end) end,
+			launch = function() launched = true; return true end,
+		} })
+		iup.Alarm = function()
+			for _ = 1, 5 do ProcessJob.tick() end
+			return 1
+		end
+		check:checkNow()
+		for _ = 1, 20 do ProcessJob.tick() end
+		assert.is_true(launched)
+		assert.is_true(log.exited)
+		assert.is_false(log.spinning)
+		assert.equal(0, ProcessJob.active())
+	end)
+
 	it("checks and stages a known pack at first startup and saves Not now across launches", function()
 		local id, known_source = OrgSources.lookup("microchip.com")
 		local data, saves, stages, discards = {}, 0, 0, 0

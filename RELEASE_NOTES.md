@@ -1,5 +1,12 @@
 # Lunar Extension Host release notes
 
+## 1.9.2
+
+- Fixed updates that never finished: after **Install and Restart** or **Download and
+  Install**, the update icon could spin forever and Windows never asked for
+  administrator permission. The download had finished, but Lunar lost track of it
+  when it was started from a dialog.
+
 ## 1.9.1
 
 - Fixed organization pack updates on Windows. The elevated install step crashed

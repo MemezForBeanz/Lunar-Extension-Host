@@ -236,6 +236,35 @@ describe("ProcessJob", function()
 	describe("shared scheduler", function()
 		local fake_iup = { DEFAULT = -2, timer = function(t) return t end }
 
+		it("keeps a job started after a dialog ran the timer inside a callback", function()
+			local opened
+			local second = start({ exit_after = 1 })
+			local first = start({}, { on_exit = function()
+				-- A modal dialog: its loop ticks the jobs, then the answer starts one.
+				for _ = 1, 3 do ProcessJob.tick() end
+				opened = true
+				second:attach_timer(fake_iup)
+			end })
+			first:attach_timer(fake_iup)
+			for _ = 1, 20 do ProcessJob.tick() end
+			assert.is_true(opened)
+			assert.is_true(second:done())
+			assert.are.equal(0, ProcessJob.active())
+		end)
+
+		it("keeps the timer running for that job", function()
+			local second = start({ exit_after = 2 })
+			local first = start({}, { on_exit = function()
+				ProcessJob.tick()
+				second:attach_timer(fake_iup)
+			end })
+			first:attach_timer(fake_iup)
+			ProcessJob.tick()
+			assert.are.equal(1, ProcessJob.active())
+			for _ = 1, 20 do ProcessJob.tick() end
+			assert.is_true(second:done())
+		end)
+
 		it("drives attached jobs and drops them when finished", function()
 			local a = start({ stdout = { ev({ type = "result", ok = true }) } })
 			local b = start({ stdout = { "", "", ev({ type = "result", ok = true }) } })
