@@ -1,5 +1,20 @@
 # Lunar Extension Host release notes
 
+## 1.9.3
+
+- **Pop-out windows fit your monitor:** they are sized to the screen they open on,
+  scroll when their content can't fit, and can be resized a little.
+- **The sidebar lists the open group's tools**, with the current one highlighted, in
+  place of that group's own tab bar. **Show tab bar** in the group's menu brings the
+  bar back. Collapsed, the sidebar shows the tools and main shortcuts as icons.
+- **Clearer themes:** the Lunar themes have larger page titles, easier-to-read glass,
+  and disabled buttons that look disabled. Switching themes no longer leaves parts
+  of the previous theme behind.
+- **Lists and scrolling:** rows can show badges and aligned columns, are no longer cut
+  off halfway, and fade at the edge when there is more to scroll to.
+- Extensions can show their icon in its own colours, and themes can set the colour of
+  text and icons on the main button.
+
 ## 1.9.2
 
 - Fixed updates that never finished: after **Install and Restart** or **Download and
