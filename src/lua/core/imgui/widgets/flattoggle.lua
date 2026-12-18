@@ -129,7 +129,7 @@ local function draw(e, st, dc)
 		else
 			F.image(dc, x0, y0, name, fade, bgcolor, bw, bw)
 		end
-	else
+	elseif cs == 0 or not F.overScene() then
 		F.boxAttrib(e, dc, x0, y0, bw, cw - 1 - bw, bw, ch - 1 - bw, bgcolor, nil, true)
 	end
 

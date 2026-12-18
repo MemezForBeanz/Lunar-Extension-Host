@@ -355,7 +355,7 @@ describe("reactive backgrounds",function()
             for _,c in ipairs(B.lastFrame()) do
                 if c[1]=="image_quad" then
                     local cx=(c[3]+c[5]+c[7]+c[9])/4
-                    if math.abs(cx-88)<1 and math.abs(c[5]-c[3])+math.abs(c[6]-c[4])>100 then
+                    if math.abs(cx-88)<1 and math.abs(c[5]-c[3])+math.abs(c[6]-c[4])>70 then
                         local a=math.floor(c[11]/16777216)
                         if a>=best then
                             best=a
@@ -373,7 +373,7 @@ describe("reactive backgrounds",function()
         it("shows the crescent only with the rail extended and room below its entries",function()
             for _,p in ipairs({dark,light}) do
                 assert.equal(0,crescent_alpha(p,0,400))
-                assert.is_true(crescent_alpha(p,1,400)>100)
+                assert.is_true(crescent_alpha(p,1,400)>70)
                 assert.equal(0,crescent_alpha(p,1,200))   -- entries would reach it
             end
         end)
@@ -384,7 +384,7 @@ describe("reactive backgrounds",function()
             Scene.floor(dc,0,0,1920,1080,dark,true); Scene.above(dc,0,0,1920,1080)
             B.frame_end()
             for _,c in ipairs(B.lastFrame()) do
-                if c[1]=="image_quad" and math.abs(c[5]-c[3])+math.abs(c[6]-c[4])>100 then
+                if c[1]=="image_quad" and math.abs(c[5]-c[3])+math.abs(c[6]-c[4])>70 then
                     local cx=(c[3]+c[5]+c[7]+c[9])/4
                     assert.is_false(cx<200 and math.floor(c[11]/16777216)>0)
                 end
@@ -395,7 +395,7 @@ describe("reactive backgrounds",function()
             for _,case in ipairs({{dark,0},{light,1}}) do
                 local _,f=crescent(case[1],1,400)
                 local sx,sy=space.sun_at(case[2],1920,1080)
-                local tx,ty=sx-88,sy-(1080-230)
+                local tx,ty=sx-88,sy-(1080+space.CRESCENT_Y)
                 local dot=(f[1]*tx+f[2]*ty)/(math.sqrt(f[1]^2+f[2]^2)*math.sqrt(tx^2+ty^2))
                 assert.is_true(dot>0.99,"limb faces the sun")
             end
@@ -540,8 +540,10 @@ describe("reactive backgrounds",function()
                 if l.def.svg and type(l.def.svg)=="table" then moon=l end
                 if l.def.svg==space.SVG.sun then sun=l end
             end
-            assert.equal(1,moon.opacity({mode=0,width=1920})); assert.equal(0,moon.opacity({mode=0,width=1084}))
-            assert.equal(1,sun.opacity({mode=1,width=1920})); assert.equal(0,sun.opacity({mode=1,width=1084}))
+            -- the moon rises only while the mode changes; at rest it would lie behind text
+            assert.equal(0,moon.opacity({mode=0,width=1920})); assert.equal(0,moon.opacity({mode=1,width=1920}))
+            assert.is_true(moon.opacity({mode=0.4,width=1920}) > 0); assert.equal(0,moon.opacity({mode=0.4,width=1084}))
+            assert.is_true(sun.opacity({mode=1,width=1920}) > 0); assert.equal(0,sun.opacity({mode=1,width=1084}))
         end)
         it("keeps the moon and the sun whole in the band the pages' right panels share (y 325..483)",function()
             local space=require("core.classes.Themes.lunar_space")

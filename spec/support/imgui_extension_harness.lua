@@ -142,16 +142,19 @@ local CLICK_CALLBACKS = {
 	item = { ACTION = true },
 }
 
-local function instrument_callbacks(root, fired)
+local function instrument_callbacks(root, fired, wrapped)
 	local all = {}
 	walk(root, all)
 	for _, el in ipairs(all) do
 		local st = Element.state(el)
 		for name, callback in pairs(st.cbs or {}) do
-			st.cbs[name] = function(handle, ...)
-				local key = tostring(st.id) .. ":" .. name
-				fired[key] = (fired[key] or 0) + 1
-				return callback(handle, ...)
+			if not wrapped[callback] then
+				st.cbs[name] = function(handle, ...)
+					local key = tostring(st.id) .. ":" .. name
+					fired[key] = (fired[key] or 0) + 1
+					return callback(handle, ...)
+				end
+				wrapped[st.cbs[name]] = true
 			end
 		end
 	end
@@ -380,7 +383,8 @@ function M.run(path, module_path, opts)
 
 	local backend = Runtime.backend()
 	local fired = {}
-	instrument_callbacks(tabs, fired)
+	local wrapped = {}
+	instrument_callbacks(tabs, fired, wrapped)
 	local report = { pages = 0, reached = 0, skipped = 0, callbacks = 0, texts = 0, misses = {} }
 	if opts.exercise then
 		opts.exercise({
@@ -407,6 +411,13 @@ function M.run(path, module_path, opts)
 		report.pages = 1
 	else
 		exercise_pages(tabs, backend, fired, report)
+		-- Routed views share a single host tab. Exercise their visible controls too.
+		for _, uri in ipairs(opts.exercise_routes or {}) do
+			assert(host:dispatchRoute(uri))
+			Runtime.frame(); Runtime.frame()
+			instrument_callbacks(tabs, fired, wrapped)
+			exercise_pages(tabs, backend, fired, report)
+		end
 	end
 	invoke_menu_callbacks(menus, fired)
 	local routes = invoke_routes(host)

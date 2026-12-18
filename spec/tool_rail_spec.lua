@@ -85,6 +85,19 @@ describe("core.ui.ToolRail", function()
 			rail:themeChanged()
 			assert.equal("176", rail:widget().TABSBREADTH)
 		end)
+		it("temporarily folds the expanded rail on compact screens", function()
+			local rail, _, _, _, saved = fixture()
+			rail:toggle()
+			rail:fit(780)
+			assert.equal(ToolRail.NARROW, rail:width())
+			assert.is_false(saved.tool_rail_collapsed)
+			rail:fit(1300)
+			assert.equal(ToolRail.WIDE, rail:width())
+			rail:fit(780)
+			rail:toggle()
+			rail:fit(1300)
+			assert.equal(ToolRail.WIDE, rail:width())
+		end)
 		it("selects sidebar roots by their visible ordinal", function()
 			local rail, root = fixture()
 			assert.is_true(rail:jump(1))
@@ -104,6 +117,168 @@ describe("core.ui.ToolRail", function()
 			assert.is_true(view._away)
 			assert.is_false(rail._view._away)
 			assert.equal("1", rail:widget().VALUEPOS)
+		end)
+	end)
+
+	describe("shortcuts in an empty sidebar", function()
+		local function shortcuts(ran)
+			local list = {}
+			for i, name in ipairs({ "search", "activity", "settings" }) do
+				list[i] = { icon = name, title = name:upper(), tip = name .. " tip", run = function() ran[#ran + 1] = name end }
+			end
+			return list
+		end
+		local function empty()
+			local rail, root, group, iup = fixture()
+			local ran = {}
+			group.toolbar = "top"
+			rail:connect({ groups = rail._groups, shortcuts = shortcuts(ran) })
+			rail:refresh()
+			return rail, group, ran, iup, root
+		end
+		it("show icons alone while the rail is collapsed", function()
+			local rail = empty()
+			local strip = rail:widget()
+			assert.equal("5", strip.EXTRABUTTONS)
+			assert.equal("", strip.EXTRATITLE3)
+			rail:toggle()
+			assert.equal("5", strip.EXTRABUTTONS)
+			assert.equal("New group", strip.EXTRATITLE1)
+			assert.equal("SEARCH", strip.EXTRATITLE3)
+			assert.equal("search", strip.EXTRAIMAGE3)
+			assert.equal("settings tip", strip.EXTRATIP5)
+			rail:fit(780)                       -- a narrow window folds the rail
+			assert.equal("", strip.EXTRATITLE3)
+			rail:fit(1300)
+			assert.equal("SEARCH", strip.EXTRATITLE3)
+		end)
+		it("give way to the first sidebar tab and come back after the last", function()
+			local rail, group = empty()
+			rail:toggle()
+			group.toolbar = "left"
+			rail:refresh()
+			assert.equal("2", rail:widget().EXTRABUTTONS)
+			assert.equal("YES", rail:widget().TABVISIBLE1)
+			group.toolbar = "top"
+			rail:refresh()
+			assert.equal("5", rail:widget().EXTRABUTTONS)
+		end)
+		it("say when they come and go, so the status bar can offer Settings instead", function()
+			local rail, group = empty()
+			local told = {}
+			rail:connect({ groups = rail._groups, shortcuts = shortcuts({}), on_shortcuts = function(shown) told[#told + 1] = shown end })
+			rail:refresh()
+			group.toolbar = "left"
+			rail:refresh()
+			group.toolbar = "top"
+			rail:refresh()
+			assert.same({ true, false, true }, told)
+		end)
+		it("run on release and leave the rail's own buttons alone", function()
+			local rail, _, ran = empty()
+			local strip = rail:widget()
+			rail:toggle()
+			strip:extrabutton_cb(3, 1)
+			assert.same({}, ran)
+			for id = 3, 5 do strip:extrabutton_cb(id, 0) end
+			assert.same({ "search", "activity", "settings" }, ran)
+			strip:extrabutton_cb(2, 0)
+			assert.equal(ToolRail.NARROW, rail:width())
+		end)
+		it("take New group's theme colours", function()
+			local rail = empty()
+			local strip = rail:widget()
+			strip.EXTRAFORECOLOR1, strip.EXTRAHIGHCOLOR1 = "1 2 3", "4 5 6"
+			rail:themeChanged()
+			for id = 3, 5 do
+				assert.equal("1 2 3", strip["EXTRAFORECOLOR" .. id])
+				assert.equal("4 5 6", strip["EXTRAHIGHCOLOR" .. id])
+			end
+		end)
+		it("stack under New group, leave the crescent its room, and drop out of a short rail", function()
+			local Null = require("core.imgui.backend.Null")
+			local Fonts, Element = require("core.imgui.Fonts"), require("core.imgui.Element")
+			local tabs = require("core.imgui.widgets.flattabs")
+			local real = require("core.imgui.iup")
+			Fonts.backend = Null.new(); Fonts.reset()
+			Element.globals.DEFAULTFONT = "Segoe UI, 10"
+			local root = real.flattabs({})
+			local rail = ToolRail.new({ iup = real, main = root, icon = function() end, is_settings = function() end,
+				settings = { get = function() return false end } })
+			local strip = rail:widget()
+			local st = Element.state(strip)
+			local function height(h)
+				st.x, st.y, st.w, st.h = 0, 0, ToolRail.WIDE, h
+				rail:refresh()
+				return real.GetAttribute(strip, "EXTRABUTTONS"), tabs.extraRects(strip)
+			end
+			rail:connect({ groups = { _children = function() return {} end }, shortcuts = shortcuts({}) })
+			local count, rects = height(600)
+			assert.equal("5", count)
+			local row = rects[1][4]
+			for i, id in ipairs({ 1, 3, 4, 5 }) do
+				assert.equal((i - 1) * row, rects[id][2])
+				assert.equal(ToolRail.WIDE, rects[id][3])
+			end
+			assert.equal(600 - 5 * row, rail:room())
+			assert.equal("5", (height(5 * row)))
+			assert.equal("2", (height(5 * row - 1)))
+			assert.equal("5", (height(600)))
+		end)
+		it("keeps the collapsed rail to its core shortcuts and sections the extended one, without the tab groups", function()
+			local rail, _, group = fixture()
+			local ran, mode_dark, settings_open = {}, true, false
+			group.toolbar = "top"
+			rail:connect({
+				groups = rail._groups,
+				add_section = "Workspace",
+				shortcuts = {
+					{ icon = "list--checked", title = "Activity",
+						run = function() ran[#ran + 1] = "activity" end },
+					{ icon = "terminal", title = "Terminal", expanded_only = true,
+						run = function() ran[#ran + 1] = "terminal" end },
+					{ icon = "light", title = function() return mode_dark and "Light mode" or "Dark mode" end,
+						section = "View", expanded_only = true, run = function() mode_dark = not mode_dark end },
+					{ icon = "update-now", title = "Check for updates", section = "App", expanded_only = true,
+						run = function() ran[#ran + 1] = "updates" end },
+					{ icon = "settings", title = "Settings", selected = function() return settings_open end,
+						run = function() ran[#ran + 1] = "settings" end },
+				},
+			})
+			rail:refresh()
+			local strip = rail:widget()
+			-- Collapsed: "+", the foot, Activity and Settings; no section headers
+			assert.equal("4", strip.EXTRABUTTONS)
+			assert.is_nil(strip.EXTRASECTION1)
+			assert.equal("NO", strip.EXTRAVALUE4)
+			-- the open Settings shows chosen in the collapsed rail too
+			settings_open = true
+			rail:refresh()
+			assert.equal("YES", strip.EXTRAVALUE4)
+			strip:extrabutton_cb(3, 0)
+			assert.same({ "activity" }, ran)
+			-- Extended: every shortcut in its section; the tab groups are not listed again
+			rail:toggle()
+			assert.equal("7", strip.EXTRABUTTONS)
+			assert.equal("Workspace", strip.EXTRASECTION1)
+			assert.equal("Activity", strip.EXTRATITLE3)
+			assert.equal("Terminal", strip.EXTRATITLE4)
+			assert.equal("View", strip.EXTRASECTION5)
+			assert.equal("Light mode", strip.EXTRATITLE5)
+			assert.equal("App", strip.EXTRASECTION6)
+			assert.equal("Settings", strip.EXTRATITLE7)
+			assert.equal("YES", strip.EXTRAVALUE7)
+			for id = 3, 7 do assert.are_not.equal("Top", strip["EXTRATITLE" .. id]) end
+			strip:extrabutton_cb(6, 0)
+			assert.same({ "activity", "updates" }, ran)
+			-- a title can follow the mode
+			strip:extrabutton_cb(5, 0)
+			rail:themeChanged()
+			assert.equal("Dark mode", strip.EXTRATITLE5)
+			-- collapsing drops the extended-only entries and the headers
+			rail:toggle()
+			assert.equal("4", strip.EXTRABUTTONS)
+			assert.is_nil(strip.EXTRASECTION1)
 		end)
 	end)
 
@@ -137,6 +312,19 @@ describe("core.ui.ToolRail", function()
 			end
 			return d
 		end
+		it("refits pages once the sidebar finishes moving in either direction", function()
+			local rail, widths = fixture(), {}
+			rail:connect({ groups = rail._groups, on_layout = function() widths[#widths + 1] = rail:width() end })
+			rail._motion = director()
+			rail:toggle()
+			assert.same({}, widths)
+			rail._motion:finish()
+			rail:toggle()
+			rail._motion:finish()
+			rail._motion = nil
+			rail:toggle()
+			assert.same({ ToolRail.WIDE, ToolRail.NARROW, ToolRail.WIDE }, widths)
+		end)
 		it("settle in only after the rail has finished extending, and leave as it starts to collapse", function()
 			local rail, root, _, iup = fixture()
 			local motion, settled = director(), {}

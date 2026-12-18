@@ -1271,6 +1271,24 @@ describe("TabGroups", function()
 			}, shape(groups, root))
 		end)
 
+		it("draws every strip's own button again in a new theme", function()
+			local theme = "dark"
+			local themed = TabGroups:new({ iup = iup, root_strip = root, settings = settings,
+				extra_icon = function(name) return name .. "/" .. theme end })
+			local group = themed:createGroup(root, "Mine")
+			local drawn = {}
+			local set = iup.SetAttributeId
+			iup.SetAttributeId = function(strip, name, id, value)
+				if name == "EXTRAIMAGE" then drawn[iup._real(strip)] = value end
+				return set and set(strip, name, id, value)
+			end
+			theme = "light"
+			themed:themeChanged()
+			iup.SetAttributeId = set
+			assert.equal("add/light", drawn[iup._real(root)])
+			assert.equal("chevron--up/light", drawn[iup._real(group)])
+		end)
+
 		it("prunes a manifest group left empty but keeps a user group", function()
 			local p = add("p/1", "Parser", "Tools")
 			groups:restore()

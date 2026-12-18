@@ -237,6 +237,7 @@ function M.build(p)
             selbg = p.accent, seltext = p.accentText, selalpha = "255",
         },
         flatrows = { bg = layer1, fg = p.text, secondary = p.textMuted, font = p.font,
+            errorcolor = p.error, warningcolor = p.warning, infocolor = p.info, successcolor = p.success,
             border = p.border, itemradius = 4, itemmarker = p.accent,
             selbg = p.accent, seltext = p.accentText, hover = p.layerHover01, scrollsize = 8, scrollinset = 2, scrollfg = p.border, scrollhi = p.textMuted, scrollpress = p.accent },
         flatgrid = { bg = layer1, fg = p.text, secondary = p.textMuted, font = p.font,

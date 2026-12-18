@@ -148,6 +148,7 @@ function TabGroups:initialize(opts)
 	self._notify     = opts.notify_tree_change
 	self._height_cap = tonumber(opts.height_cap)
 	self._extra_icon = opts.extra_icon
+	self._on_sidebar = opts.on_sidebar_tabs
 	self._group_icon = opts.group_icon -- (strip, final group name), including restored groups
 
 	self._shown    = false
@@ -619,6 +620,9 @@ end
 --- Collapse only a group's strip; its selected page stays visible.
 function TabGroups:isCollapsed(strip)
 	if not self:isGroupStrip(strip) then return false end
+	-- Hidden because the sidebar lists its tabs is not collapsed: only the user does that, so
+	-- SHOWTABS says nothing here.
+	if self:inSidebar(strip) then return attr.get(self._iup, strip, COLLAPSED_ATTR) == "YES" end
 	-- The registered attribute also keeps recovery usable without the internal
 	-- attribute FFI bridge (persistence already refuses to save in that case).
 	return attr.get(self._iup, strip, COLLAPSED_ATTR) == "YES"
@@ -630,7 +634,7 @@ function TabGroups:setCollapsed(strip, collapsed)
 	collapsed = collapsed == true
 	if self:isCollapsed(strip) == collapsed then return false end
 	return self:_batch(function()
-		self._iup.SetAttribute(strip, "SHOWTABS", collapsed and "NO" or "YES")
+		self._iup.SetAttribute(strip, "SHOWTABS", (collapsed or self:inSidebar(strip)) and "NO" or "YES")
 		attr.set(self._iup, strip, COLLAPSED_ATTR, collapsed and "YES" or nil)
 		self:_requestRefresh()
 		self:_changed() -- persists and invokes the shell-budget hook after layout
@@ -638,7 +642,50 @@ function TabGroups:setCollapsed(strip, collapsed)
 	end)
 end
 
+--- Whether the sidebar lists a group's tabs in place of its own bar.
+function TabGroups:inSidebar(strip)
+	return attr.get(self._iup, strip, "_IUPLUNAR_INSIDEBAR") == "YES"
+end
+
+--- Let the sidebar stand in for the bars of the top groups that hold only plain tabs. A group
+-- with groups in it keeps its bar: the sidebar lists one level.
+-- @tparam boolean on
+function TabGroups:setSidebarTabs(on)
+	for _, strip in ipairs(self:_children(self._root)) do
+		if self:isGroupStrip(strip) then
+			local listed = on == true and self:listable(strip)
+			if listed ~= self:inSidebar(strip) then
+				local collapsed = self:isCollapsed(strip)
+				self:_batch(function()
+					attr.set(self._iup, strip, "_IUPLUNAR_INSIDEBAR", listed and "YES" or nil)
+					self._iup.SetAttribute(strip, "SHOWTABS", (listed or collapsed) and "NO" or "YES")
+					self:_requestRefresh()
+				end)
+			end
+		end
+	end
+end
+
+--- Whether the sidebar can list a group's tabs: a top-toolbar group of plain tabs.
+function TabGroups:listable(strip)
+	if not self:isGroupStrip(strip) or self:toolbarOf(strip) == "left" then return false end
+	local children = self:_children(strip)
+	for _, child in ipairs(children) do if self:isGroupStrip(child) then return false end end
+	return #children > 0
+end
+
+--- Ask for the bars back from the sidebar, or hand them to it (`opts.on_sidebar_tabs(on)`).
+-- @treturn boolean whether anyone answers
+function TabGroups:requestSidebarTabs(on)
+	if not self._on_sidebar then return false end
+	return self._on_sidebar(on) ~= false
+end
+
 function TabGroups:toggleCollapsed(strip)
+	if self:inSidebar(strip) and self:requestSidebarTabs(false) then
+		self:setCollapsed(strip, false)
+		return true
+	end
 	return self:setCollapsed(strip, not self:isCollapsed(strip))
 end
 
@@ -657,11 +704,21 @@ function TabGroups:setIconOnly(strip, compact)
 end
 
 function TabGroups:showAllTabBars()
+	self:requestSidebarTabs(false)
 	self:_batch(function()
 		for _, strip in ipairs(self:stripsDeepestFirst()) do
 			self:setCollapsed(strip, false)
 		end
 	end)
+end
+
+--- Draw every strip's own button (a group's collapse, a root's +) in the new theme's icon colour.
+function TabGroups:themeChanged()
+	if not self._extra_icon then return end
+	for _, strip in ipairs(self:stripsDeepestFirst()) do
+		local image = self._extra_icon(self:isGroupStrip(strip) and "chevron--up" or "add")
+		if image then pcall(self._iup.SetAttributeId, strip, "EXTRAIMAGE", 1, image) end
+	end
 end
 
 -- Attach the host's per-strip extra buttons and the caller's drag handlers.
@@ -700,7 +757,9 @@ function TabGroups:_prepareStrip(strip)
 		function strip:extrabutton_cb(id, pressed)
 			-- Act on release, mirroring a normal button click.
 			if id == 1 and pressed == 0 and is_group then
-				self_:setCollapsed(strip, true)
+				if not (self_:listable(strip) and self_:requestSidebarTabs(true) and self_:inSidebar(strip)) then
+					self_:setCollapsed(strip, true)
+				end
 			elseif id == 1 and pressed == 0 then
 				self_:_newGroup(strip)
 			end

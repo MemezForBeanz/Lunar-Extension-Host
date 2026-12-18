@@ -599,6 +599,7 @@ function ThemeManager:_attrsFromRule(cls, r, inactive)
 		if r.fg then
 			attrs.ARROWCOLOR = r.fg
 		end
+		if r.scrollfade and cls == "flatscrollbox" then attrs.SCROLLFADE = r.scrollfade end
 		-- The slim, arrowless bar. Not for the native classes: they ignore these.
 		if r.scrollsize and (cls == "flatlist" or cls == "flatrows" or cls == "flatgrid" or cls == "flatscrollbox") then
 			attrs.SCROLLBARSIZE = tostring(r.scrollsize)
@@ -658,9 +659,17 @@ function ThemeManager:_attrsFromRule(cls, r, inactive)
 			attrs.SECONDARYCOLOR = r.secondary or r.fg
 			attrs.PLACEHOLDERCOLOR = r.placeholder or r.hover or r.bg
 			attrs.HEADERCOLOR = r.header or r.bg
+			if r.errorcolor then attrs.ERRORCOLOR = r.errorcolor end
+			if r.warningcolor then attrs.WARNINGCOLOR = r.warningcolor end
+			if r.infocolor then attrs.INFOCOLOR = r.infocolor end
+			if r.successcolor then attrs.SUCCESSCOLOR = r.successcolor end
 			if r.border then attrs.BORDERCOLOR = r.border end
+			attrs.OUTLINE = r.outline and "YES" or "NO"
 		end
 	end
+	if cls == "flatrows" then attrs.TITLEFONT = r.titlefont or "" end
+	if cls == "flatrows" and r.radius then attrs.CORNERRADIUS = tostring(r.radius) end
+	if cls == "text" and r.placeholder then attrs.PLACEHOLDERCOLOR = r.placeholder end
 	if cls == "flatgrid" then
 		if r.itemradius then attrs.ITEMRADIUS = tostring(r.itemradius) end
 		if r.itemmarker then attrs.ITEMMARKERCOLOR = r.itemmarker end
@@ -677,6 +686,11 @@ function ThemeManager:_attrsFromRule(cls, r, inactive)
 	if cls == "flatsegmented" then
 		attrs.PSCOLOR = r.selbg or r.hover or r.bg
 		attrs.TEXTPSCOLOR = r.seltext or r.fg
+		if r.selborder then
+			attrs.PSBORDERCOLOR = r.selborder
+		elseif rawget(self._iup or {}, "_IMGUI") then
+			attrs.PSBORDERCOLOR = ""
+		end
 	end
 
 	if r.border and (cls == "flatseparator" or cls == "separator") then
@@ -738,6 +752,12 @@ function ThemeManager:_attrsFromRule(cls, r, inactive)
         if r.focusinset then attrs.FOCUSINSETCOLOR = r.focusinset end
         if r.controlheight then attrs.CONTROLHEIGHT = tostring(r.controlheight) end
         if cls == "flatbutton" then attrs.ICONSQUARE = r.iconsquare and "YES" or "NO" end
+        -- What only some themes set must be cleared by the others, or a control keeps the
+        -- look of the theme before it (Carbon's underlined fields and 40 px buttons).
+        for _, name in ipairs({ "CARBONSTYLE", "BORDERSTYLE", "TEXTRIGHTPADDING", "CONTROLHEIGHT",
+            "SWITCHWIDTH", "SWITCHHEIGHT", "SWITCHKNOBSIZE" }) do
+            if attrs[name] == nil then attrs[name] = "" end
+        end
     end
 	if r.padding then
 		attrs.PADDING = r.padding
@@ -766,6 +786,10 @@ function ThemeManager:_attrsFromRule(cls, r, inactive)
 			-- default), but we write it explicitly so the attribute table is
 			-- self-contained and a future NTHEME snapshot captures the intent.
 			attrs.GRADIENTDIRECTION = r.graddir or "VERTICAL"
+		elseif (cls == "flatbutton" or cls == "flatframe") and r.bg and rawget(self._iup or {}, "_IMGUI") then
+			-- A solid fill must drop the previous theme's gradient end colour, and a frame
+			-- must not inherit the one of the card around it.
+			attrs.GRADIENTCOLOR = ""
 		end
 		if r.radius then
 			attrs.CORNERRADIUS = tostring(r.radius)
@@ -791,6 +815,12 @@ function ThemeManager:_attrsFromRule(cls, r, inactive)
 		if cls == "flattabs" and r.activeline then
 			attrs.TABSACTIVELINE = r.activeline
 		end
+		if cls == "flattabs" then
+			if r.rail_bg then attrs.RAILSURFACECOLOR = r.rail_bg
+			elseif rawget(self._iup or {}, "_IMGUI") then attrs.RAILSURFACECOLOR = "" end
+			if r.rail_border then attrs.RAILBORDERCOLOR = r.rail_border
+			elseif rawget(self._iup or {}, "_IMGUI") then attrs.RAILBORDERCOLOR = "" end
+		end
 	end
 
 	-- A theme may suppress the dotted keyboard-focus rectangle on a surface
@@ -807,6 +837,10 @@ function ThemeManager:_attrsFromRule(cls, r, inactive)
 			-- The outline stays: without it a disabled button is a hole in the page.
 			local edge = r.inactiveborder or r.inactivebg
 			attrs.BORDERCOLOR, attrs.BORDERHLCOLOR, attrs.BORDERPSCOLOR = edge, edge, edge
+			-- a button whose own fill is its edge has no outline to keep: it gets one
+			if r.inactiveborderwidth then
+				attrs.BORDERWIDTH, attrs.SHOWBORDER = tostring(r.inactiveborderwidth), "YES"
+			end
 			if r.gradcolor then attrs.GRADIENTCOLOR = r.inactivebg end
 		end
 		if r.inactivefg then

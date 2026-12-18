@@ -69,7 +69,8 @@ function M.audit(theme, output)
     for role,r in pairs(rules) do
         -- snap_preview is a translucent docking indicator; it contains no text.
         if role ~= "snap_preview" then
-        local bg=r.bg or p.layer02 or p.bg
+        -- a translucent resting fill is read over the brightest thing that can lie under it
+        local bg=over(r.bg or p.layer02 or p.bg, p.background and M.composite(p,false) or p.layer02)
         check(role,"text",r.fg,bg,4.5)
         if r.hover then check(role,"hover",r.hovertext or r.fg,over(r.hover,bg),4.5) end
         if r.pressed then check(role,"pressed",r.pressedtext or r.fg,over(r.pressed,bg),4.5) end
@@ -78,7 +79,7 @@ function M.audit(theme, output)
         -- a disabled label as drawn: `inactivetext` exactly, else `inactivefg` faded halfway
         -- to the fill (flatdraw.inactive, IUP patch 0005)
         if r.inactivefg or r.inactivetext then
-            local under=r.inactivebg or bg
+            local under=r.inactivebg and over(r.inactivebg,bg) or bg
             local shown=r.inactivetext
             if not shown then
                 local f,u=channels(r.inactivefg),channels(under)

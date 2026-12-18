@@ -20,12 +20,16 @@ local Element = require("core.imgui.Element")
 local iup = require("core.imgui.iup")
 local FlatDraw = require("core.imgui.widgets.flatdraw")
 local FlatScrollbar = require("core.imgui.widgets.flatscrollbar")
+local Badge = require("core.imgui.widgets.badge")
+local Color = require("core.imgui.Color")
+local Fonts = require("core.imgui.Fonts")
 local U = require("core.imgui.widgets.rawutil")
 local L = require("core.lib.CarbonLayout")
 
 local M = {}
 
 local ROWS_COLUMNS = 6
+local SPAN_GAP = 5
 local idiv, atoi = U.idiv, U.atoi
 local function init_data(d)
 	d._init = true
@@ -76,6 +80,25 @@ local function rows_column_widths(ih)
 	for slot = 1, ROWS_COLUMNS do widths[slot] = U.int(ih, "COLUMN" .. slot .. "WIDTH") end
 	return widths
 end
+-- WHOLEROWS (Lunar's): a list longer than its pane shows only rows that fit whole. The height
+-- left under the last one stays empty, and the rows move one at a time: POSY keeps the exact
+-- position, so a small wheel step or a drag still adds up.
+local function rows_view(ih)
+	local h, rh, header = Element.state(ih).h or 0, rows_height(ih), rows_header(ih)
+	if not U.bool(ih, "WHOLEROWS") or rows_count(ih) * rh + header <= h or h - header < rh then return h end
+	return header + idiv(h - header, rh) * rh
+end
+local function rows_scrolled(ih)
+	local posy = U.int(ih, "POSY")
+	if not U.bool(ih, "WHOLEROWS") then return posy end
+	local rh = rows_height(ih)
+	return math.floor(posy / rh + 0.5) * rh
+end
+-- The row at `y` in the canvas, or 0 under the last one shown.
+local function rows_at(ih, y)
+	if y >= rows_view(ih) then return 0 end
+	return idiv(y - rows_header(ih) + rows_scrolled(ih), rows_height(ih)) + 1
+end
 -- The band a position's row covers, for repainting it alone (here: the frame repaints).
 local function rows_touch(ih, pos)
 	if pos < 1 or pos > D(ih).count then return end
@@ -90,12 +113,13 @@ local function rows_refresh(ih)
 	local st = Element.state(ih)
 	local total = rows_count(ih) * rows_height(ih) + rows_header(ih)
 	st.attrs.YMAX = tostring(total)
-	st.attrs.DY = tostring((st.h or 0) > 0 and st.h or 1)
+	local view = math.max(rows_view(ih), 1)
+	st.attrs.DY = tostring(view)
 	st.attrs.XMAX = "0" -- rows never scroll sideways; this is what hides that bar
 	st.attrs.DX = tostring((st.w or 0) > 0 and st.w or 1)
 	-- the scrollbar's POSY setter keeps the position in range
 	local posy = U.int(ih, "POSY")
-	local maxy = math.max(0, total - ((st.h or 0) > 0 and st.h or 1))
+	local maxy = math.max(0, total - view)
 	if posy > maxy then st.attrs.POSY = tostring(maxy) end
 	FlatScrollbar.sync(ih)
 	redraw(ih)
@@ -118,7 +142,7 @@ local function rows_get_accessible(ih)
 	return pos ~= 0 and rows_value(ih, "TITLE", pos) or nil
 end
 
-local function rows_draw_header(ih, dc, ox, oy, w, widths, title_x)
+local function rows_draw_header(ih, dc, ox, oy, w, widths, title_x, corner)
 	local header, right = rows_header(ih), w - 12
 	local sorted = U.bool(ih, "SORTED") and U.int(ih, "SORTCOLUMN") or -1
 	local ascending = not U.eqnc(U.attr(ih, "SORTDIR"), "DESC")
@@ -130,7 +154,10 @@ local function rows_draw_header(ih, dc, ox, oy, w, widths, title_x)
 	if not fg then fg = U.attr(ih, "FGCOLOR") end
 	local text = U.strcolor(fg, U.rgba(30, 30, 30, 255))
 	local _, charheight = font:charsize()
-	U.fill(dc, ox, oy, 0, 0, w - 1, header - 1, U.strcolor(bg, U.rgba(255, 255, 255, 255)))
+	local bgc = U.strcolor(bg, U.rgba(255, 255, 255, 255))
+	-- the list's rounded top corners are the header's too
+	if corner > 0 then dc:fill(ox, oy, w, header, bgc, { radius = corner, corners = { tl = true, tr = true } })
+	else U.fill(dc, ox, oy, 0, 0, w - 1, header - 1, bgc) end
 	U.fill(dc, ox, oy, 0, header - 1, w - 1, header - 1, U.strcolor(U.attr(ih, "BORDERCOLOR"), text))
 	for slot = ROWS_COLUMNS, 1, -1 do
 		if widths[slot] > 0 then
@@ -157,6 +184,44 @@ local function rows_draw_header(ih, dc, ox, oy, w, widths, title_x)
 	end
 end
 
+-- A column of several spans (severity counts: "2C 4H 2M 1L") gives each span a slot as wide
+-- as "9C" in its font, or as its text where that is wider, the text flush right in it. An
+-- empty span ("muted:") keeps its slot, so the same letter lines up down the list; a column
+-- of one span is drawn at its own width.
+local function draw_column_spans(dc, ox, oy, spans, x, y, box_w, box_h, font, align_flag, colors)
+	if box_w <= 0 then return end
+	local parts, total_w, any = {}, 0, false
+	for seg in tostring(spans):gmatch("[^|]+") do
+		local role, text = seg:match("^([^:]+):(.*)$")
+		if not role then role, text = "muted", seg end
+		parts[#parts + 1] = { role = role, text = text, w = text ~= "" and math.ceil(U.stringwidth(font, text)) or 0 }
+		if text ~= "" then any = true end
+	end
+	if not any then return end
+	local slot_w = #parts > 1 and math.ceil(U.stringwidth(font, "9C")) or 0
+	for _, part in ipairs(parts) do
+		part.slot = math.max(slot_w, part.w)
+		total_w = total_w + part.slot
+	end
+	total_w = total_w + SPAN_GAP * (#parts - 1)
+	dc:clip_push(ox + x, oy + y, box_w, box_h)
+	local cur_x = align_flag == U.RIGHT and (x + math.max(0, box_w - total_w)) or x
+	local limit = x + box_w
+	for _, part in ipairs(parts) do
+		if cur_x >= limit then break end
+		if part.text ~= "" then
+			local col = colors[part.role] or colors.muted
+			local tx = cur_x + part.slot - part.w
+			local draw_w = math.min(part.w, limit - tx)
+			if draw_w > 0 then
+				U.text(dc, ox, oy, part.text, tx, y, draw_w, box_h, col, font, U.LEFT + U.LAYOUTCENTER + U.CLIP)
+			end
+		end
+		cur_x = cur_x + part.slot + SPAN_GAP
+	end
+	dc:clip_pop()
+end
+
 local function rows_redraw(ih, st, dc)
 	local d = D(ih)
 	if d.measured_w ~= st.w or d.measured_h ~= st.h then
@@ -165,7 +230,7 @@ local function rows_redraw(ih, st, dc)
 	end
 	FlatScrollbar.sync(ih)
 	local ox, oy, w, h = st.x, st.y, st.w, st.h
-	local rh, scroll = rows_height(ih), U.int(ih, "POSY")
+	local rh, scroll, view = rows_height(ih), rows_scrolled(ih), rows_view(ih)
 	local header = rows_header(ih)
 	local image_w, image_h = rows_image_size(ih)
 	local widths = rows_column_widths(ih)
@@ -173,24 +238,34 @@ local function rows_redraw(ih, st, dc)
 	local bg = U.attr(ih, "BGCOLOR")
 	local fg = U.attr(ih, "FGCOLOR")
 	local font = U.font(ih)
+	-- TITLEFONT: the title of a two-line row, a weight over its second line
+	local title_font = U.attr(ih, "TITLEFONT")
+	title_font = title_font and title_font ~= "" and Fonts.get(title_font) or font
 	local placeholder = U.attr(ih, "PLACEHOLDERCOLOR")
 	local marker = U.attr(ih, "ITEMMARKERCOLOR")
 	local bgc = U.strcolor(bg, U.rgba(255, 255, 255, 255))
 	local fgc = U.strcolor(fg, U.rgba(30, 30, 30, 255))
 	local secondaryc = U.strcolor(U.attr(ih, "SECONDARYCOLOR"), fgc)
+	local errorc = U.strcolor(U.attr(ih, "ERRORCOLOR"), secondaryc)
+	local warningc = U.strcolor(U.attr(ih, "WARNINGCOLOR"), secondaryc)
+	local infoc = U.strcolor(U.attr(ih, "INFOCOLOR"), secondaryc)
+	local successc = U.strcolor(U.attr(ih, "SUCCESSCOLOR"), secondaryc)
 	local markerc = U.strcolor(marker, fgc)
 	local bits = U.has(ih, "ROWBITS_CB")
+	local badge_font = U.bool(ih, "BADGES") and Badge.font(U.attr(ih, "FONT")) or nil
 	local _, charheight = font:charsize()
 	if bits then title_x = title_x + image_w + 8 end
 	dc:clip_push(ox, oy, w, h)
-	U.fill(dc, ox, oy, 0, 0, w - 1, h - 1, bgc)
+	local corner = tonumber(require("core.imgui.Element").own(ih, "CORNERRADIUS")) or 0
+	if corner > 0 then dc:fill(ox, oy, w, h, bgc, { radius = corner })
+	else U.fill(dc, ox, oy, 0, 0, w - 1, h - 1, bgc) end
 	if d.count == 0 then
 		local empty, hint = U.attr(ih, "EMPTYTITLE"), U.attr(ih, "EMPTYHINT")
 		if empty then U.text(dc, ox, oy, empty, 16, idiv(h, 2) - 22, w - 32, 26, fgc, font, U.CENTER + U.LAYOUTCENTER + U.ELLIPSIS) end
 		if hint then U.text(dc, ox, oy, hint, 16, idiv(h, 2) + 5, w - 32, 22, secondaryc, font, U.CENTER + U.LAYOUTCENTER + U.ELLIPSIS) end
 	end
 	local first = idiv(scroll, rh) + 1
-	local last = idiv(scroll + h - header, rh) + 1
+	local last = idiv(scroll + view - header, rh) + (view < h and 0 or 1)
 	if last > d.count then last = d.count end
 	for pos = first, last do
 		local y, x, right = header + (pos - 1) * rh - scroll, 12, w - 12
@@ -202,6 +277,10 @@ local function rows_redraw(ih, st, dc)
 			local secondary = rh >= 44 and rows_value(ih, "SECONDARY", pos) or nil
 			local action = rows_value(ih, "ACTIONTEXT", pos)
 			local progress = rows_value(ih, "PROGRESS", pos)
+			-- a row's badges lead its second line (Lunar's; they need the room of two lines)
+			local badges = badge_font and rh >= 44 and rows_value(ih, "BADGES", pos) or nil
+			if badges == "" then badges = nil end
+			local two = secondary or badges
 			local two_lines = idiv(rh - 37, 2) -- a 21 pixel title over a 16 pixel second line, centred
 			if pos == d.selected then
 				local fill = U.attr(ih, "PSCOLOR")
@@ -210,7 +289,8 @@ local function rows_redraw(ih, st, dc)
 				local radius = U.int(ih, "ITEMRADIUS")
 				if radius > 0 then FlatDraw.gradientBox(dc, ox, oy, 4, w - 5, y + 1, y + rh - 2, radius, fill, nil, true, bg, true)
 				else U.fill(dc, ox, oy, 4, y, w - 5, y + rh - 1, fillc) end
-				if marker then U.fill(dc, ox, oy, 5, y + 6, 7, y + rh - 7, markerc) end
+				-- the marker: a slim rounded pill, a little softer than the text
+				if marker then dc:fill(ox + 6, oy + y + 7, 2, rh - 14, Color.alpha(markerc, 0.85), { radius = 1 }) end
 				if textps then text_color = U.strcolor(textps, fgc) end
 			else
 				-- the hover: the selection's shape (rounded by ITEMRADIUS), easing in and out
@@ -235,22 +315,43 @@ local function rows_redraw(ih, st, dc)
 				right = right - 54
 				U.text(dc, ox, oy, action, right, line, 54, charheight, text_color, font, U.RIGHT + U.LAYOUTCENTER + U.CLIP)
 			end
+			local span_colors = {
+				error = errorc, warning = warningc, info = infoc, success = successc,
+				muted = secondaryc, text = text_color,
+			}
 			for slot = ROWS_COLUMNS, 1, -1 do
 				if widths[slot] > 0 then
-					local value = rows_value(ih, "COLUMN" .. slot, pos)
 					right = right - widths[slot]
-					if value then
-						U.text(dc, ox, oy, value, right, line, widths[slot] - 8, charheight, secondaryc, font,
-							rows_column_flag(ih, slot) + U.LAYOUTCENTER + U.ELLIPSIS)
+					local spans = rows_value(ih, "COLUMN" .. slot .. "SPANS", pos)
+					if spans and spans ~= "" then
+						draw_column_spans(dc, ox, oy, spans, right, line, widths[slot] - 8, charheight, font,
+							rows_column_flag(ih, slot), span_colors)
+					else
+						local value = rows_value(ih, "COLUMN" .. slot, pos)
+						if value then
+							U.text(dc, ox, oy, value, right, line, widths[slot] - 8, charheight, secondaryc, font,
+								rows_column_flag(ih, slot) + U.LAYOUTCENTER + U.ELLIPSIS)
+						end
 					end
 				end
 			end
 			if title then
-				U.text(dc, ox, oy, title, x, secondary and y + two_lines or line, right - x, secondary and 21 or charheight,
-					text_color, font, U.LEFT + U.LAYOUTCENTER + U.ELLIPSIS)
+				U.text(dc, ox, oy, title, x, two and y + two_lines or line, right - x - 12, two and 21 or charheight,
+					text_color, two and title_font or font, U.LEFT + U.LAYOUTCENTER + U.ELLIPSIS)
+			end
+			local detail_x = x
+			if badges then
+				local left = x
+				for word in badges:gmatch("[^|]+") do
+					local bw, bh = Badge.size(badge_font, word)
+					if left + bw > right - 12 then break end
+					Badge.draw(dc, ox + left, oy + y + two_lines + 20 + idiv(charheight - bh, 2) + 1, word, pos == d.selected and text_color or secondaryc, badge_font)
+					left = left + bw + Badge.GAP
+				end
+				if left > x then detail_x = left - Badge.GAP + Badge.AFTER end
 			end
 			if secondary then
-				U.text(dc, ox, oy, secondary, x, y + two_lines + 20, right - x, 16, secondaryc, font, U.LEFT + U.ELLIPSIS)
+				U.text(dc, ox, oy, secondary, detail_x, y + two_lines + 20, right - detail_x - 12, 16, secondaryc, font, U.LEFT + U.ELLIPSIS)
 			end
 			if progress and atoi(progress) > 0 then
 				local value, bottom = math.min(atoi(progress), 100), y + rh - 4
@@ -267,7 +368,11 @@ local function rows_redraw(ih, st, dc)
 			end
 		end
 	end
-	if header > 0 then rows_draw_header(ih, dc, ox, oy, w, widths, title_x) end
+	if header > 0 then rows_draw_header(ih, dc, ox, oy, w, widths, title_x, corner) end
+	-- a theme whose list is as light as the page round it draws the list's edge
+	if U.bool(ih, "OUTLINE") then
+		dc:rect(ox, oy, w, h, U.strcolor(U.attr(ih, "BORDERCOLOR"), secondaryc), { radius = corner, thickness = 1 })
+	end
 	dc:clip_pop()
 end
 
@@ -279,7 +384,7 @@ local function set_posy(ih, v)
 end
 
 local function rows_select(ih, pos)
-	local d, st = D(ih), Element.state(ih)
+	local d = D(ih)
 	if pos < 1 or pos > d.count then return iup.DEFAULT end
 	if pos ~= d.selected then
 		d.selected = pos
@@ -287,8 +392,8 @@ local function rows_select(ih, pos)
 		U.call(ih, "VALUECHANGED_CB")
 	end
 	if (pos - 1) * rows_height(ih) < U.int(ih, "POSY") then set_posy(ih, (pos - 1) * rows_height(ih))
-	elseif pos * rows_height(ih) > U.int(ih, "POSY") + st.h - rows_header(ih) then
-		set_posy(ih, pos * rows_height(ih) - st.h + rows_header(ih))
+	elseif pos * rows_height(ih) > U.int(ih, "POSY") + rows_view(ih) - rows_header(ih) then
+		set_posy(ih, pos * rows_height(ih) - rows_view(ih) + rows_header(ih))
 	end
 	redraw(ih)
 	return iup.DEFAULT
@@ -307,7 +412,7 @@ end
 local function rows_button(ih, button, pressed, x, y, status)
 	local d, st = D(ih), Element.state(ih)
 	local header = rows_header(ih)
-	local pos = idiv(y - header + U.int(ih, "POSY"), rows_height(ih)) + 1
+	local pos = rows_at(ih, y)
 	if pressed and button == iup.BUTTON1 and y < header then
 		U.call(ih, "HEADER_CB", rows_column_at(ih, x))
 		return iup.DEFAULT
@@ -323,7 +428,7 @@ end
 local function rows_motion(ih, x, y)
 	local d = D(ih)
 	local header = rows_header(ih)
-	local pos, before = idiv(y - header + U.int(ih, "POSY"), rows_height(ih)) + 1, d.hover
+	local pos, before = rows_at(ih, y), d.hover
 	if y < header or pos > d.count then pos = 0 end
 	if pos ~= before then
 		d.hover = pos
@@ -343,7 +448,7 @@ local function rows_up(ih) local s = D(ih).selected; return rows_select(ih, s > 
 local function rows_down(ih) return rows_select(ih, D(ih).selected + 1) end
 local function rows_home(ih) return rows_select(ih, 1) end
 local function rows_end(ih) return rows_select(ih, D(ih).count) end
-local function rows_page(ih) return idiv(Element.state(ih).h - rows_header(ih), rows_height(ih)) end
+local function rows_page(ih) return idiv(rows_view(ih) - rows_header(ih), rows_height(ih)) end
 local function rows_pgup(ih)
 	local pos = D(ih).selected - rows_page(ih)
 	return rows_select(ih, pos < 1 and 1 or pos)
@@ -362,7 +467,7 @@ local function rows_rehover(ih, x, y)
 	local d, st = D(ih), Element.state(ih)
 	if not (x and y) then redraw(ih); return end
 	local header = rows_header(ih)
-	local pos = idiv(y - header + U.int(ih, "POSY"), rows_height(ih)) + 1
+	local pos = rows_at(ih, y)
 	d.hover = (x >= 0 and x < st.w and y >= header and y < st.h and pos <= d.count) and pos or 0
 	redraw(ih)
 end
@@ -393,6 +498,8 @@ local function rows_event(ih, st, ev, rt)
 	elseif ev.type == "focus" then rows_focus(ih, true); return true
 	elseif ev.type == "blur" then rows_focus(ih, false); return true
 	elseif ev.type == "wheel" then
+		-- a list that shows every row leaves the wheel to the pane it is in
+		if U.int(ih, "YMAX") <= U.int(ih, "DY") then return false end
 		rows_wheel(ih, ev.dy or 0, ev.lx, ev.ly)
 		return true
 	elseif ev.type == "key" then
@@ -413,8 +520,8 @@ Classes.define{
 	visibleChildren = FlatScrollbar.visible_children,
 	defaults = {
 		BORDER = "NO", COUNT = "0", VALUE = "0", ROWHEIGHT = "32", ITEMRADIUS = "6", FOCUSFEEDBACK = "YES",
-		IMAGESIZE = "16", HEADER = "NO", HEADERHEIGHT = "28", SORTED = "NO", SORTCOLUMN = "0", SORTDIR = "ASC",
-		FLATSCROLLBAR = "YES",
+		IMAGESIZE = "16", BADGES = "NO", HEADER = "NO", HEADERHEIGHT = "28", SORTED = "NO", SORTCOLUMN = "0", SORTDIR = "ASC",
+		FLATSCROLLBAR = "YES", OUTLINE = "NO", WHOLEROWS = "NO",
 		-- rows_create
 		EXPAND = "YES", SCROLLBAR = "YES", -- the flat bars show where XMAX/YMAX need them
 	},
@@ -440,6 +547,7 @@ Classes.define{
 		COUNT = rows_set_count,
 		VALUE = rows_set_value,
 		HEADER = relayout("HEADER"), HEADERHEIGHT = relayout("HEADERHEIGHT"), ROWHEIGHT = relayout("ROWHEIGHT"),
+		WHOLEROWS = relayout("WHOLEROWS"),
 		POSY = function(ih, st, value) st.attrs.POSY = value; return false end,
 	},
 	get = {

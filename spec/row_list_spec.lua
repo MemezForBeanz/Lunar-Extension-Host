@@ -38,6 +38,67 @@ describe("RowList", function()
 		assert.equals(30, bound.value(1, "PROGRESS"))
 	end)
 
+	it("gives a row's badges to the list, and only when a row has some", function()
+		local list = RowList.new(iup, { rows = { { title = "One" } } })
+		assert.is_true(RowList.BADGES)
+		assert.equals("NO", attrs.BADGES)
+		list:setRows({ { title = "One", badges = { "Hub", "SCAN" } }, { title = "Two" } })
+		assert.equals("YES", attrs.BADGES)
+		assert.equals("Hub|SCAN", bound.value(1, "BADGES"))
+		assert.is_nil(bound.value(2, "BADGES"))
+		list:setRows({ { title = "Two" } })
+		assert.equals("NO", attrs.BADGES)
+	end)
+
+	it("exposes color-coded column spans while preserving plain column strings", function()
+		assert.is_true(RowList.COLUMN_SPANS)
+		local list = RowList.new(iup, {
+			column_widths = { 80, 120 },
+			rows = {
+				{
+					title = "openssl",
+					column2 = "2C 4H 2M 1L",
+					column2_spans = {
+						{ text = "2C", role = "error" },
+						{ text = "4H", role = "warning" },
+						{ text = "2M", role = "info" },
+						{ text = "1L", role = "muted" },
+					},
+				},
+				{ title = "jquery", column2 = "none" },
+			},
+		})
+		assert.equals("2C 4H 2M 1L", bound.value(1, "COLUMN2"))
+		assert.equals("error:2C|warning:4H|info:2M|muted:1L", bound.value(1, "COLUMN2SPANS"))
+		assert.is_nil(bound.value(1, "COLUMN1SPANS"))
+		assert.equals("none", bound.value(2, "COLUMN2"))
+		assert.is_nil(bound.value(2, "COLUMN2SPANS"))
+		list:setRows({ { title = "ok", column6 = "done", column6_spans = { { text = "done", role = "success" } } } })
+		assert.equals("success:done", bound.value(1, "COLUMN6SPANS"))
+	end)
+
+	it("keeps an empty span's place, so a column's slots line up, but sends no spans without text", function()
+		assert.is_true(RowList.COLUMN_SLOTS)
+		RowList.new(iup, {
+			column_widths = { 80, 120 },
+			rows = {
+				{ title = "busybox", column2 = "1C 2M 1L", column2_spans = {
+					{ text = "1C", role = "error" }, { text = "", role = "muted" },
+					{ text = "2M", role = "info" }, { text = "1L", role = "muted" } } },
+				{ title = "clean", column2 = "", column2_spans = { { text = "", role = "muted" } } },
+			},
+		})
+		assert.equals("error:1C|muted:|info:2M|muted:1L", bound.value(1, "COLUMN2SPANS"))
+		assert.is_nil(bound.value(2, "COLUMN2SPANS"))
+	end)
+
+	it("asks for whole rows only when told to", function()
+		RowList.new(iup, { rows = {} })
+		assert.is_nil(attrs.WHOLEROWS)
+		RowList.new(iup, { rows = {}, whole_rows = true })
+		assert.equals("YES", attrs.WHOLEROWS)
+	end)
+
 	it("bounds content without imposing a minimum on narrow layouts", function()
 		local list = RowList.new(iup, {title_width=280,column_widths={112,80}})
 		assert.equals("472x", attrs.MAXSIZE)

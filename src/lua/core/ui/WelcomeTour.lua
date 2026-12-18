@@ -167,7 +167,7 @@ function M.show(opts)
 		ICON = "IUP",
 		SIZE = "300x120",
 		SHRINK = "YES",
-		RESIZE = "NO",
+		RESIZE = "YES",
 		MINBOX = "NO",
 		MAXBOX = "NO",
 	})

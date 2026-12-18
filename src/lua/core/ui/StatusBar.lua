@@ -35,7 +35,7 @@ StatusBar.HEIGHT = 24
 
 --- How wide the activity slot's text is. Fixed, so that progress ticking over doesn't
 -- lay the whole window out again.
-StatusBar.ACTIVITY_WIDTH = 64
+StatusBar.ACTIVITY_WIDTH = 80
 
 --- Parse an IUP `"R G B"` colour into three numbers (nil if it isn't one).
 function StatusBar.parse_rgb(value)
@@ -164,6 +164,10 @@ function StatusBar:widget() return self._widget end
 function StatusBar:commandWidget() return self._refs.field.current end
 function StatusBar:onCommand(fn) self._on_command = fn end
 function StatusBar:onSettings(fn) self._on_settings = fn end
+--- The gear steps aside while the sidebar shows its own Settings row.
+function StatusBar:setSettingsShown(shown)
+	require("core.ui.Kit").show(self._iup, self._refs.settings.current, shown)
+end
 --- Show the gear pressed while Settings is the page on screen.
 -- Written straight to the widget on every call: the theme pass restyles the same
 -- attribute, so it is not state this bar can diff against.
@@ -189,7 +193,7 @@ function StatusBar:fit(width)
 	self._width = width
 	local changes = {
 		field_w = math.max(160, math.min(480, math.floor(width / 3) - 16)),
-		activity_w = width < 1100 and 80 or StatusBar.ACTIVITY_WIDTH,
+		activity_w = StatusBar.ACTIVITY_WIDTH,
 	}
 	local logo = self:_logoState()
 	if not same(logo, self._store:get().logo) then changes.logo = logo end
@@ -287,11 +291,16 @@ function StatusBar:setActivity(view)
 			icon:set("idle")
 		end
 		local cur = self._store:get().activity
-		local shown = view ~= nil
+		-- nothing running and nothing to look at: no bare "0"
+		local shown = view ~= nil and ((tonumber(view.count) or 0) > 0 or view.state == "running"
+			or view.state == "failed" or view.state == "attention")
 		local next_view = { shown = shown, text = cur.text, tip = cur.tip }
 		if view then
 			-- A flat button reads & as a mnemonic.
-			next_view.text, next_view.tip = tostring(view.count or 0), view.tip or view.text or ""
+			local count = tonumber(view.count) or 0
+			local word = view.state == "running" and "running" or "failed"
+			next_view.text = count > 0 and count .. " " .. word or word:gsub("^%l", string.upper)
+			next_view.tip = view.tip or view.text or ""
 		end
 		self:_set({ activity = next_view })
 		if shown ~= cur.shown then self._iup.Refresh(self._refs.activity_box.current) end
@@ -379,13 +388,19 @@ function StatusBar:setUpdateState(state, tooltip)
 	pcall(function()
 		icon:set(({ unavailable = "failed", ready = "available" })[state] or (StatusBar.UPDATE_STATES[state] and state) or "current")
 		self._iup.SetAttribute(icon:widget(), "TIP", (tooltip or s.tip) .. StatusBar.UPDATE_CLICK_HINT)
+		-- A lone tick in the corner says nothing about what is fine. Nothing to do, nothing
+		-- shown; the Check for Updates command stays.
+		require("core.ui.Kit").show(self._iup, icon:widget(), s ~= StatusBar.UPDATE_STATES.current)
 	end)
 end
 
 --- Spin the update indicator while a check runs.
 function StatusBar:startUpdateSpin()
 	local icon = self._update_icon
-	pcall(function() icon:set("checking") end)
+	pcall(function()
+		icon:set("checking")
+		require("core.ui.Kit").show(self._iup, icon:widget(), true)
+	end)
 end
 
 function StatusBar:stopUpdateSpin()

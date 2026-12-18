@@ -58,9 +58,14 @@ local function place(e, st, L)
 	L.place(c, st.x + ox + dx, st.y + oy + dy, math.max(0, st.w - dw), math.max(0, st.h - dh))
 end
 
-local function draw(e, st, dc)
+local function draw(e, st, dc, rt)
 	local x0, y0, cw, ch = st.x, st.y, st.w, st.h
-	local backcolor = own(e, "BGCOLOR") or F.nativeParentBg(e)
+	local c = st.children[1]
+	local cs = c and Element.state(c)
+	local input_well = cs and own(e, "THEMEROLE") == "well"
+		and (cs.classname == "text" or cs.classname == "multiline")
+		and not F.bool(attr(c, "READONLY")) and attr(c, "ACTIVE") ~= "NO"
+	local backcolor = (input_well and own(c, "BGCOLOR")) or own(e, "BGCOLOR") or F.nativeParentBg(e)
 	local frame_width = int(attr(e, "FRAMEWIDTH"), 1)
 	local frame = frame_kind(e)
 	local flags = F.textFlags(e, "TITLETEXTALIGNMENT", "TITLETEXTWRAP", "TITLETEXTELLIPSIS")
@@ -76,7 +81,12 @@ local function draw(e, st, dc)
 	if frame ~= 0 and not glass_rim then
 		local frame_top = 0
 		if frame == 2 and title_h > 0 then frame_top = frame_width + math.floor(title_h / 2) end
-		F.borderAttrib(e, dc, x0, y0, 0, cw - 1, frame_top, ch - 1, frame_width, attr(e, "FRAMECOLOR"), nil, active)
+		local frame_color = attr(e, "FRAMECOLOR")
+		if input_well then
+			local focused_child = rt and rt.focused and rt.focused() == c
+			frame_color = (focused_child and attr(c, "FOCUSCOLOR")) or own(c, "BORDERCOLOR") or frame_color
+		end
+		F.borderAttrib(e, dc, x0, y0, 0, cw - 1, frame_top, ch - 1, frame_width, frame_color, nil, active)
 	else
 		frame_width = 0
 	end

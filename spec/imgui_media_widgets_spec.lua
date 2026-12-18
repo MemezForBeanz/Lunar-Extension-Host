@@ -369,6 +369,16 @@ describe("flatrows (iup_flatrows.c)", function()
 		assert.is_true(has_text("Name"))
 	end)
 
+	it("rounds the header's top corners with the list's", function()
+		local r = rows(5, { attrs = { HEADER = "YES", CORNERRADIUS = "8" } })
+		local _, st = show(r, 400, 300)
+		local rounded = 0
+		for _, c in ipairs(calls("rect_filled")) do
+			if c[2] == st.x and c[3] == st.y and c[4] == st.x + 400 and c[7] == 8 then rounded = rounded + 1 end
+		end
+		assert.equal(2, rounded) -- the list and its header
+	end)
+
 	it("reserves the art slot when bits is bound and draws the pixels", function()
 		local ffi = require("ffi")
 		local buf = ffi.new("uint8_t[?]", 48 * 48 * 4)
@@ -385,6 +395,40 @@ describe("flatrows (iup_flatrows.c)", function()
 		move(st.x + 40, st.y + 40)
 		wheel(-1)
 		assert.is_true(tonumber(iup.GetAttribute(r, "POSY")) > 0)
+	end)
+
+	it("leaves out the row its pane would cut, with WHOLEROWS", function()
+		local r, log = rows(30, { attrs = { WHOLEROWS = "YES", RASTERSIZE = "400x182", EXPAND = "HORIZONTAL" } })
+		local _, st = show(r, 400, 300)
+		assert.equal(182, st.h)                -- 5 rows and 22 pixels
+		assert.is_true(has_text("Row 5"))
+		assert.is_false(has_text("Row 6"))
+		assert.equal("160", iup.GetAttribute(r, "DY"))
+		click(st.x + 40, st.y + 172)           -- the empty strip under the last row
+		assert.same({}, log.action)
+		click(st.x + 40, st.y + 132)
+		assert.same({ 5 }, log.action)
+		key(iup.K_DOWN)
+		assert.equal("6", iup.GetAttribute(r, "VALUE"))
+		assert.equal(32, tonumber(iup.GetAttribute(r, "POSY")))
+		key(iup.K_END)
+		assert.equal(30 * 32 - 160, tonumber(iup.GetAttribute(r, "POSY")))
+		click(st.x + 40, st.y + 10)            -- the row drawn first is the row clicked
+		assert.equal("26", iup.GetAttribute(r, "VALUE"))
+		show(rows(30, { attrs = { RASTERSIZE = "400x182", EXPAND = "HORIZONTAL" } }), 400, 300)
+		assert.is_true(has_text("Row 6"))      -- without it, the cut row is drawn
+	end)
+
+	it("moves by whole rows with WHOLEROWS, and shows a short list as it is", function()
+		local r, log = rows(30, { attrs = { WHOLEROWS = "YES", RASTERSIZE = "400x182", EXPAND = "HORIZONTAL" } })
+		local _, st = show(r, 400, 300)
+		iup.SetAttribute(r, "POSY", "20")      -- more than half a row on: the next row leads
+		click(st.x + 40, st.y + 2)
+		assert.same({ 2 }, log.action)
+		local short = rows(4, { attrs = { WHOLEROWS = "YES", RASTERSIZE = "400x182", EXPAND = "HORIZONTAL" } })
+		local _, sst = show(short, 400, 300)
+		assert.equal(tostring(sst.h), iup.GetAttribute(short, "DY"))
+		assert.is_true(has_text("Row 4"))
 	end)
 end)
 

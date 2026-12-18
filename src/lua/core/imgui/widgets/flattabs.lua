@@ -221,6 +221,7 @@ local function tabRect(el, st, pos, offset)
 	end
 	y = y + (offset or 0)
 	x = t == "RIGHT" and st.x + st.w - bw or st.x
+	if M.floatingPanel(el) then return x + M.PANEL_INSET, y + M.PANEL_START, bw - M.PANEL_INSET, tabh end
 	return x, y, bw, tabh
 end
 function extraSize(el, id)
@@ -236,6 +237,19 @@ function extraSize(el, id)
 	if image and title then w = iw + spacing + tw end
 	return w + px * 2, attr(el, "CARBONSTYLE") == "YES" and (tonumber(attr(el, "CONTROLHEIGHT")) or CARBON_TAB_HEIGHT) or h + py * 2
 end
+local SECTION_FIRST_H, SECTION_GAP_H = 22, 30
+local GROUP_GAP_H = 17   -- EXTRAGAPn: a collapsed strip's groups, apart by a short line
+-- A side strip with a surface of its own (RAILSURFACECOLOR, the glass themes' sidebar) is
+-- a floating panel: it stands PANEL_INSET off the window's edge and level with the sheet
+-- beside it, its rows PANEL_PAD inside it.
+local PANEL_INSET, PANEL_TOP, PANEL_PAD, PANEL_RADIUS = 6, 5, 8, 14
+M.PANEL_INSET, M.PANEL_START = PANEL_INSET, PANEL_TOP + PANEL_PAD
+local function floatingPanel(el)
+	if typeOf(el) ~= "LEFT" then return false end
+	local surface = attr(el, "RAILSURFACECOLOR")
+	return surface ~= nil and surface ~= ""
+end
+M.floatingPanel = floatingPanel
 -- Where each extra button goes. IUP puts them all at the far end of the band (the
 -- right of a top strip, the bottom of a side one). Lunar adds EXTRAFOLLOWn=YES: that
 -- button follows the last visible tab instead (a "+" sits beside the last tab, not at
@@ -248,15 +262,18 @@ local function extraRects(el, st)
 	local t, hz = typeOf(el), horizontal(el)
 	local band_x = t == "RIGHT" and st.x + st.w - bw or st.x
 	local band_y = t == "BOTTOM" and st.y + st.h - bh or st.y
-	local used = 0
+	local panel = floatingPanel(el)
+	local inset = panel and PANEL_INSET or 0
+	local first = panel and M.PANEL_START or 0
+	local used = first
 	for id = 1, count do
 		if not yes(attr(el, "EXTRAFOLLOW" .. id)) then
 			local ew, eh = extraSize(el, id)
 			if hz then rects[id] = { st.x + st.w - used - ew, band_y, ew, bh }; used = used + ew
-			else rects[id] = { band_x, st.y + st.h - used - eh, bw, eh }; used = used + eh end
+			else rects[id] = { band_x + inset, st.y + st.h - used - eh, bw - inset, eh }; used = used + eh end
 		end
 	end
-	local pos = 0
+	local pos = first
 	for i, child in ipairs(pages(el)) do
 		if visibleAt(el, i - 1) then
 			local w, h = tabSize(el, i - 1, child)
@@ -264,12 +281,23 @@ local function extraRects(el, st)
 		end
 	end
 	local room = (hz and st.w or st.h) - used
-	for id = 1, count do
-		if yes(attr(el, "EXTRAFOLLOW" .. id)) then
+	local expanded_side = not hz and not yes(attr(el, "TABSHIDETITLE"))
+	-- EXTRAORDER=3,1,4 puts the following buttons in that order down the strip
+	local order = {}
+	for id in tostring(attr(el, "EXTRAORDER") or ""):gmatch("%d+") do order[#order + 1] = tonumber(id) end
+	if #order == 0 then for id = 1, count do order[id] = id end end
+	for _, id in ipairs(order) do
+		if id <= count and yes(attr(el, "EXTRAFOLLOW" .. id)) then
+			local sec = expanded_side and attr(el, "EXTRASECTION" .. id)
+			if sec and sec ~= "" then
+				pos = pos + (pos == first and SECTION_FIRST_H or SECTION_GAP_H)
+			elseif not hz and not expanded_side and yes(attr(el, "EXTRAGAP" .. id)) then
+				pos = pos + GROUP_GAP_H
+			end
 			local ew, eh = extraSize(el, id)
 			local size = hz and ew or eh
 			local at = math.max(0, math.min(pos, room - size))
-			if hz then rects[id] = { st.x + at, band_y, ew, bh } else rects[id] = { band_x, st.y + at, bw, eh } end
+			if hz then rects[id] = { st.x + at, band_y, ew, bh } else rects[id] = { band_x + inset, st.y + at, bw - inset, eh } end
 			pos = at + size
 		end
 	end
@@ -347,7 +375,16 @@ local function draw(el, st, dc)
 	local stripx, stripy, stripw, striph = st.x, st.y, st.w, st.h
 	if t == "TOP" then striph = bh elseif t == "BOTTOM" then stripy = st.y + st.h - bh; striph = bh
 	elseif t == "LEFT" then stripw = bw elseif t == "RIGHT" then stripx = st.x + st.w - bw; stripw = bw end
-	if not dc.material then dc:fill(stripx, stripy, stripw, striph, attr(el, "TABSBACKCOLOR") or bg) end
+	if not dc.material then
+		dc:fill(stripx, stripy, stripw, striph, attr(el, "TABSBACKCOLOR") or bg)
+	end
+	if floatingPanel(el) then
+		local px, py = stripx + PANEL_INSET, stripy + PANEL_TOP
+		local pw, ph = math.max(0, stripw - PANEL_INSET), math.max(0, striph - 2 * PANEL_TOP)
+		dc:fill(px, py, pw, ph, attr(el, "RAILSURFACECOLOR"), { radius = PANEL_RADIUS })
+		local rail_edge = attr(el, "RAILBORDERCOLOR")
+		if rail_edge and rail_edge ~= "" then dc:rect(px, py, pw, ph, rail_edge, { radius = PANEL_RADIUS }) end
+	end
 	local current_child = current(el)
 	local offset = 0
 	-- Motion (core.imgui.motion): a tab's colours ease to their new state, at the
@@ -442,29 +479,62 @@ local function draw(el, st, dc)
 		end
 	end
 	local extra_rects = extraRects(el, st)
+	local expanded_side = not horizontal(el) and not yes(attr(el, "TABSHIDETITLE"))
+	local panel = floatingPanel(el)
 	for id = 1, integer(attr(el, "EXTRABUTTONS"), 0) do
 		local x, y, w, h = unpack(extra_rects[id])
+		local sec = expanded_side and attr(el, "EXTRASECTION" .. id)
+		if sec and sec ~= "" then
+			local sec_font = Fonts.get(tostring(attr(el, "TABSFONT") or attr(el, "FONT") or "Segoe UI, 10"):gsub("%d+%s*$", "9"))
+			local base_col = Color.parse(attr(el, "TABSFORECOLOR") or attr(el, "FGCOLOR") or "160 160 160") or 0
+			-- the panel's groups are set apart by space alone
+			if not panel and y > st.y + SECTION_FIRST_H + 2 then
+				local div_col = attr(el, "RAILBORDERCOLOR") or attr(el, "TABSLINECOLOR")
+				if div_col and div_col ~= "" then
+					dc:fill(x + 14, y - 25, math.max(0, w - 28), 1, div_col)
+				end
+			end
+			dc:text(sec, x + 14, y - 20, math.max(0, w - 24), 18, Color.alpha(base_col, 0.78), sec_font,
+				{ align = "left", valign = "center", ellipsis = true })
+		elseif not horizontal(el) and not expanded_side and yes(attr(el, "EXTRAGAP" .. id)) then
+			local line = Color.parse(attr(el, "TABSFORECOLOR") or attr(el, "FGCOLOR") or "160 160 160") or 0
+			dc:fill(x + math.floor((w - 16) / 2), y - 9, 16, 1, Color.alpha(line, 0.35))
+		end
 		local title = attr(el, "EXTRATITLE" .. id) or ""
 		local image = Draw.resolveImage(attr(el, "EXTRAIMAGE" .. id))
 		local font = Fonts.get(attr(el, "EXTRAFONT" .. id) or attr(el, "TABSFONT") or attr(el, "FONT"))
-		local color = attr(el, "EXTRAFORECOLOR" .. id) or attr(el, "TABSFORECOLOR") or attr(el, "FGCOLOR")
 		local active = attr(el, "EXTRAACTIVE" .. id) ~= "NO"
 		local selected = yes(attr(el, "EXTRAVALUE" .. id))
-		local fill = selected and (attr(el, "TABSSELCOLOR") or attr(el, "BGCOLOR"))
+		local color = (selected and (attr(el, "FORECOLOR") or attr(el, "FGCOLOR")))
+			or attr(el, "EXTRAFORECOLOR" .. id) or attr(el, "TABSFORECOLOR") or attr(el, "FGCOLOR")
+		local fill = selected and (attr(el, "EXTRASELCOLOR") or attr(el, "TABSSELCOLOR") or attr(el, "BGCOLOR"))
 			or (st.data.extraHover == id and (attr(el, "EXTRAHIGHCOLOR" .. id) or attr(el, "HLCOLOR")))
 		fill = motion.color(st, "extra" .. id, fill or nil, "hover")
 		local iw, ih = Draw.imageSize(image)
 		-- An image-only button down a side strip draws as a square of its height (the
 		-- click target keeps the strip's breadth): its icon stays in the column where it
 		-- sits when the strip is narrow, rather than a strip-wide bar or a centred icon.
-		local fx, fw = x, w
+		local fx, fy, fw, fh = x, y, w, h
+		local paired = image and title ~= "" and not horizontal(el)
 		if image and title == "" and not horizontal(el) and w > h then
 			fw = h
 			fx = x + math.floor((math.min(w, h + 12) - h) / 2)
+		elseif paired then
+			fx, fy, fw, fh = x + 6, y + 1, math.max(0, w - 12), math.max(0, h - 3)
 		end
-		if active and fill then dc:fill(fx, y, fw, h, fill, { radius = integer(attr(el, "CORNERRADIUS"), 0) }) end
-		if image then dc:image(image, fx + (fw - iw) / 2, y + (h - ih) / 2, iw, ih, {}) end
-		if title ~= "" then dc:text(title, x + 6, y + 4, w - 12, h - 8, color, font, { align = "center", valign = "center", ellipsis = true }) end
+		local rad = integer(attr(el, "CORNERRADIUS"), 0)
+		-- a soft pill, chosen or under the pointer: no outline round it
+		if active and fill then dc:fill(fx, fy, fw, fh, fill, { radius = rad }) end
+		if image then dc:image(image, paired and x + 14 or fx + (fw - iw) / 2, y + (h - ih) / 2, iw, ih, {}) end
+		if title ~= "" then
+			local pad = paired and (22 + iw) or 6
+			-- what isn't chosen or under the pointer steps back, so the page leads
+			if panel and not selected and st.data.extraHover ~= id then
+				color = Color.alpha(Color.parse(color) or 0, 0.8)
+			end
+			dc:text(title, x + pad, y + 4, w - pad - 6, h - 8, color, font,
+				{ align = paired and "left" or "center", valign = "center", ellipsis = true })
+		end
 	end
 	if yes(attr(el, "SHOWLINES")) then
 		if horizontal(el) then dc:line(st.x, t == "TOP" and st.y + bh or st.y + st.h - bh, st.x + st.w, t == "TOP" and st.y + bh or st.y + st.h - bh, attr(el, "TABSLINECOLOR"), 1)
@@ -662,7 +732,7 @@ local function event(el, st, ev, rt)
 		local ret = Element.call(el, "FLAT_MOTION_CB", ev.lx or ev.x - st.x, ev.ly or ev.y - st.y, ev.status or iup._status())
 		return ret == iup.IGNORE
 	elseif ev.type == "leave" then
-		st.data.hover = nil
+		st.data.hover, st.data.extraHover = nil, nil
 		Element.call(el, "FLAT_LEAVEWINDOW_CB")
 		rt.redraw(el)
 		return false

@@ -161,6 +161,7 @@ function ActivityPanel.new(opts)
 		_can_show = opts.can_show,
 		_theme = opts.notify_tree_change,
 		_round = opts.round,
+		_on_change = opts.on_change,   -- told when the panel opens or closes
 		_rows = {},
 		_top = 0,          -- rows scrolled off the top
 		_frame = 0,
@@ -468,6 +469,7 @@ function ActivityPanel:open()
 	self:_refreshRows()
 	self._iup.SetFocus(self._canvas)
 	self:_arm()
+	if self._on_change then self._on_change(true) end
 end
 
 --- Close the panel and hand focus back to the main window.
@@ -477,6 +479,7 @@ function ActivityPanel:close()
 	self._closed_at = self._store._now()
 	self:_arm()
 	pcall(self._iup.SetAttribute, self._parent, "BRINGFRONT", "YES")
+	if self._on_change then self._on_change(false) end
 end
 
 --- Open the panel, or close it if it is open.

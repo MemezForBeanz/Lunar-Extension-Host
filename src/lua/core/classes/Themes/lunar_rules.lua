@@ -54,6 +54,7 @@ function M.build(p)
     -- Where content sits: a step recessed from the page, so a list or a field reads by
     -- its fill and the outline can stay faint.
     local well = p.well or p.bg
+    local field_bg = p.fieldBg or well
     -- A field has to be findable: 3:1 against the page (WCAG 1.4.11), where a structural
     -- line stays dim.
     local field_edge = p.fieldBorder or borderS
@@ -64,7 +65,8 @@ function M.build(p)
     local function scroll(rule)
         rule.scrollsize  = 8
         rule.scrollinset = rule.radius and math.floor(rule.radius / 2) + 1 or 2
-        rule.scrollfg    = borderS
+        -- a palette may give the thumb more presence than an edge (it must be found at rest)
+        rule.scrollfg    = p.scrollThumb or borderS
         rule.scrollhi    = p.textMuted
         rule.scrollpress = p.accent
         return rule
@@ -187,7 +189,9 @@ function M.build(p)
         },
         scrollbox     = { bg = layer1, fg = p.text, border = border },
         flatscrollbox = scroll({ bg = layer1, fg = p.text, border = border, borderwidth = 1, scrollbg = layer1 }),
-        tabscroll     = scroll({ bg = layer1, fg = p.text, border = layer1, borderwidth = 0, scrollbg = layer1 }),
+        -- the fade is the surface a detail card ends on: its gradient's foot on glass
+        tabscroll     = scroll({ bg = layer1, fg = p.text, border = layer1, borderwidth = 0, scrollbg = layer1,
+            scrollfade = p.glass and (p.glassDark and "27 34 51" or "242 247 254") or layer1 }),
         label         = { fg = p.text, font = p.font },
         settingslabel       = { fg = p.text,      font = p.font },
         settingslabel_muted = { fg = p.textMuted, font = p.font },
@@ -262,11 +266,12 @@ function M.build(p)
         danger_btn    = semantic(p.error, p.accentText),
         -- The one irreversible action on a page: a solid fill, so it outranks its neighbours.
         danger_solid  = {
-            bg = p.error, fg = p.accentText, font = BTN_FONT,
-            border = p.error, borderwidth = 1, showborder = true,
+            -- a dark palette's error is a pale text colour: as a fill it takes its own red
+            bg = p.dangerFill or p.error, fg = p.dangerText or p.accentText, font = BTN_FONT,
+            border = p.dangerFill or p.error, borderwidth = 1, showborder = true,
             padding = BTN_PAD, radius = R,
-            hover = shade(p.error, 0.1), hovertext = p.accentText,
-            pressed = shade(p.error, -0.15), pressedtext = p.accentText,
+            hover = shade(p.dangerFill or p.error, 0.1), hovertext = p.dangerText or p.accentText,
+            pressed = shade(p.dangerFill or p.error, -0.15), pressedtext = p.dangerText or p.accentText,
         },
         warning_btn   = {
             bg = elevated, fg = p.text, font = BTN_FONT,
@@ -283,7 +288,7 @@ function M.build(p)
             pressed = selected, pressedtext = p.text,
         },
         dropbutton    = {
-            bg = well, fg = p.text, font = p.font,
+            bg = field_bg, fg = p.text, font = p.font,
             border = field_edge, borderwidth = 1, showborder = true, radius = R,
             padding = "10x4",
             hover = hover, hovertext = p.text,
@@ -335,8 +340,8 @@ function M.build(p)
         -- flatframe wrappers extensions put around text fields take `text` as
         -- their THEMEROLE, so the radius here rounds the wrapper (flatframe
         -- honours it) while the native field inside ignores it.
-        text      = { bg = well, fg = p.text, font = p.font, border = field_edge, radius = R, padding = "4x2" },
-        multiline = { bg = well, fg = p.text, font = p.font, border = border, padding = "0x6" },
+        text      = { bg = field_bg, fg = p.text, placeholder = p.placeholder or p.textMuted, font = p.font, border = field_edge, radius = R, padding = "4x2" },
+        multiline = { bg = field_bg, fg = p.text, font = p.font, border = field_edge, radius = R, focuscolor = p.accent, padding = "0x6" },
         list      = { bg = layer1, fg = p.text, font = p.font, border = borderS, padding = "0x6" },
         flatlist      = scroll({
             bg = well, fg = p.text, font = p.font,
@@ -344,7 +349,8 @@ function M.build(p)
             scrollbg = well, itemradius = R, padding = ROW_PAD, itemmarker = p.accent,
             selbg = chosen, seltext = p.text, selalpha = "0",
         }),
-        flatrows = scroll({ bg = well, fg = p.text, secondary = p.textMuted, font = p.font,
+        flatrows = scroll({ bg = well, fg = p.text, secondary = p.textMuted, font = p.font, titlefont = sized(HEADING, 10),
+            errorcolor = p.error, warningcolor = p.warning, infocolor = p.info, successcolor = p.success,
             border = border, radius = RF, itemradius = R, itemmarker = p.accent,
             selbg = chosen, seltext = p.text, hover = hover, scrollbg = well }),
         flatgrid = scroll({ bg = well, fg = p.text, secondary = p.textMuted, font = p.font,
@@ -355,8 +361,8 @@ function M.build(p)
         -- A field edge in focus. core.ui.FlatField swaps its frame to this role.
         -- A container for content: a recessed fill with the same edge everywhere.
         well = { bg = layer1, fg = p.text, font = p.font, border = border, radius = RF, sheen = sheen },
-        text_cue = { bg = well, fg = p.textMuted, font = p.font },
-        text_focus = { bg = well, fg = p.text, font = p.font, border = p.accent, radius = R },
+        text_cue = { bg = field_bg, fg = p.textMuted, font = p.font },
+        text_focus = { bg = field_bg, fg = p.text, font = p.font, border = p.accent, radius = R },
         -- The bottom bar's command bar: reads as a recessed field, not a button.
         statusbar_button = {
             bg = p.bg, fg = p.textMuted, border = p.bg, borderwidth = 0, radius = R,
@@ -386,12 +392,14 @@ function M.build(p)
     for key, value in pairs(rules.list_bordered) do rules.list_mono[key] = value end
     rules.list_mono.font = "Consolas, 9"
     require("core.classes.Themes.fluent_rules").addPlainRoles(rules, p.surface or p.bg)
+    local dis_bg = p.inactiveBg or elevated
+    local dis_border = p.inactiveBorder or border
     for _, role in ipairs({ "flatbutton", "primary_btn", "actionbutton", "ghost_btn",
                             "danger_btn", "danger_solid", "warning_btn", "info_btn", "link_btn", "icon_btn" }) do
-        rules[role].inactivebg = elevated
-        rules[role].inactiveborder = border
+        rules[role].inactivebg = dis_bg
+        rules[role].inactiveborder = dis_border
         rules[role].inactivefg = p.textMuted
-        rules[role].inactivetext = require("core.classes.Themes.fluent_rules").disabledText(p.textMuted, elevated)
+        rules[role].inactivetext = require("core.classes.Themes.fluent_rules").disabledText(p.textMuted, dis_bg, p.inactiveWant)
     end
     -- U3 page-template roles: opaque work surfaces, shared by every tool.
     local page_bg = p.layer02 or p.surface or p.bg
@@ -426,8 +434,9 @@ function M.build(p)
         rules.page_surface.glass = "card"
         rules.page_surface.border = border
         rules.page_surface.borderwidth = 1
-        rules.pagetitle.font = sized(HEADING, 16)
-        rules.sectiontitle.font = sized(HEADING, 12)
+        rules.pagetitle.font = sized(HEADING, 19)
+        -- two steps over the 10 pt body, so a section's heading leads what is under it
+        rules.sectiontitle.font = sized(HEADING, 14)
         for _, role in ipairs({ "actionbutton", "warning_btn", "info_btn" }) do
             rules[role].borderwidth, rules[role].showborder = 0, false
         end
@@ -435,6 +444,27 @@ function M.build(p)
             local r = rules[role]
             r.fg = role == "danger_btn" and p.error or (role == "warning_btn" and p.warning or p.info)
             r.hover, r.pressed, r.hovertext, r.pressedtext = hover, selected, r.fg, r.fg
+        end
+        -- off, the irreversible button is plainly off: a red edge read as "ready" (round 21)
+        -- Reject beside Approve: unmistakable crimson-tinted glass fill and rose rim on dark glass
+        if p.glassDark then
+            local d = rules.danger_btn
+            d.bg = "112 24 38 118"
+            d.fg = "255 176 185"
+            d.border, d.borderwidth, d.showborder = "255 152 163 145", 1, true
+            d.hover, d.hovertext = "138 30 48 150", "255 224 228"
+            d.pressed, d.pressedtext = "116 24 38 185", "255 224 228"
+        else
+            rules.danger_btn.border, rules.danger_btn.borderwidth, rules.danger_btn.showborder = p.error, 1, true
+        end
+        if not p.glassDark then
+            local b = rules.actionbutton
+            b.bg, b.border, b.borderwidth, b.showborder = "235 240 248", "184 195 210", 1, true
+        else
+            -- on the cards and the veil a bare fill is barely lighter than what it lies on;
+            -- a whisper translucent hairline gives crisp separation without heavy grey boxes
+            local b = rules.actionbutton
+            b.border, b.borderwidth, b.showborder = "255 255 255 30", 1, true
         end
         rules.link_btn.fg, rules.link_btn.hovertext, rules.link_btn.pressedtext = p.text, p.text, p.text
         for _, role in ipairs({ "flattabs", "flattabs_sub" }) do
@@ -495,6 +525,8 @@ function M.build(p)
         -- One 14 px rounded fill in every state at every width: the field paints no square
         -- of the title strip's colour behind its pill (the strip's glass shows there).
         rules.commandbar.glass = "content"
+        -- By day the faint structural line vanishes on the sky: the search field keeps an edge.
+        if not p.glassDark then rules.commandbar.border, rules.flatrows.outline = borderS, true end
         -- The button fills the pill: painting its parent's colour as a square showed a dark
         -- rectangle round the capsule, so it leaves the fill to the pill.
         rules.commandbar_text.glass = "content"
@@ -505,6 +537,8 @@ function M.build(p)
             b.fg, b.hovertext, b.pressedtext = p.primaryText, p.primaryText, p.primaryText
             b.hover, b.pressed = p.primaryHover, p.primaryPressed
             b.border, b.borderwidth, b.showborder = p.primaryBottom, 0, false
+            -- off, it is as pale as the card under it: the same edge as the button beside it
+            b.inactiveborderwidth = 1
         end
         rules.statusbar_button.bg = p.layer01
         rules.statusbar_text.fg = p.textMuted
@@ -532,6 +566,8 @@ function M.build(p)
             rules[role].glass = "chrome_content"
         end
         rules.tool_rail.glass, rules.tool_rail.radius = "chrome_content", nil
+        rules.tool_rail.rail_bg = p.glassDark and "58 74 108 82" or "250 252 255 165"
+        rules.tool_rail.rail_border = p.glassDark and "255 255 255 30" or "255 255 255 210"
         -- one veil: the sheet; the page surfaces inside it show it (no second glass pass)
         rules.workspace_sheet.glass = "veil"
         rules.page_surface.glass = "content"
@@ -545,6 +581,30 @@ function M.build(p)
                 rules[role].bg = opaque
                 if rules[role].scrollbg then rules[role].scrollbg = opaque end
             end
+        end
+        -- Frosted translucent Liquid Glass cards and lists over the reactive space sky:
+        -- deep space nebulae and stars softly breathe through while text keeps >10:1 contrast.
+        local card = rules.settingscard
+        card.bg = p.glassDark and "66 84 122 92" or "255 255 255 218"
+        card.gradcolor = p.glassDark and "36 47 72 96" or "242 247 254 234"
+        card.border = p.glassDark and "255 255 255 14" or "168 184 206 160"
+        card.sheen = p.glassDark and "210 226 255 78" or "255 255 255 185"
+        card.radius = 12
+        -- Quiet nested containers: tonal elevation carries hierarchy, hairlines stay whisper-subtle.
+        rules.well.bg = p.glassDark and "120 146 196 20" or "252 253 255"
+        rules.well.border = p.glassDark and "255 255 255 0" or "168 184 206 140"
+        rules.well.sheen = nil
+        rules.flatframe.border = p.glassDark and "255 255 255 14" or "168 184 206 140"
+        rules.flatframe.sheen = nil
+        rules.flatlist.border = p.glassDark and "255 255 255 12" or "168 184 206 140"
+        rules.flatlist.sheen = nil
+        if p.glassDark then
+            rules.flatrows.bg = "58 74 108 64"
+            rules.flatrows.scrollbg = "58 74 108 0"
+            rules.flatrows.border = "255 255 255 0"
+            rules.flatrows.outline = true
+        else
+            rules.flatrows.border = "168 184 206 160"
         end
         -- One glass language for every interactive state (buttons, icon and toolbar
         -- buttons, tabs, the rail, rows, settings navigation): hover and pressed/selected
@@ -572,6 +632,35 @@ function M.build(p)
         end
         for _, role in ipairs({ "flattabs", "flattabs_sub", "titlebar_tabs", "tool_rail" }) do
             if rules[role] then rules[role].radius = R end
+        end
+        -- Finder-style soft translucent active/hover pills on the sidebar
+        rules.tool_rail.hover = p.glassDark and "52 64 84 115" or "190 206 226 105"
+        rules.tool_rail.selbg = p.glassDark and "64 78 102 160" or "176 196 222 150"
+        rules.tool_rail.selrow = rules.tool_rail.selbg
+        -- a row under the pointer is fainter than the chosen one, or a list seems to hold two
+        rules.flatrows.hover = p.glassRowHover or (p.glassDark and "48 60 80 92" or "196 210 228 60")
+        if p.glassDark then
+            rules.flatrows.selbg = "66 80 104 165"
+        end
+        -- Segmented control: frosted translucent track with a luminous active pill.
+        if p.glassDark then
+            -- controls are glass too: an opaque fill on a lit card reads as a hole in it
+            if rules.icon_btn then rules.icon_btn.bg, rules.icon_btn.border = "150 176 224 0", "255 255 255 0" end
+            if rules.tabscroll then rules.tabscroll.scrollbg = "58 74 108 0" end
+            for _, role in ipairs({ "actionbutton", "disclosure_btn" }) do
+                if rules[role] then rules[role].bg, rules[role].border = "150 176 224 30", "255 255 255 24" end
+            end
+            rules.flatsegmented.bg = "12 16 24 140"
+            rules.flatsegmented.border = "255 255 255 26"
+            rules.flatsegmented.selbg = "58 70 92 175"
+            rules.flatsegmented.selborder = "255 255 255 50"
+            rules.flatsegmented.seltext = p.text
+        else
+            rules.flatsegmented.bg = "224 231 241"
+            rules.flatsegmented.border = "194 205 220"
+            rules.flatsegmented.selbg = "255 255 255"
+            rules.flatsegmented.selborder = "158 171 188"
+            rules.flatsegmented.seltext = p.text
         end
     end
     -- A disclosure ("Technical details") is a quiet button whose text starts at the

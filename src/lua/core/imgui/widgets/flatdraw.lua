@@ -176,8 +176,10 @@ function M.cornerSheen(dc, ox, oy, x1, y1, x2, y2, radius, color)
 	if rad < 1 then return end
 	local room_x = (r - l) / 2 - rad
 	local room_y = (b - t) / 2 - rad
-	local cr, cg, cb = Color.unpack(c)
-	local pen = Color.pack(cr, cg, cb, 26)
+	local cr, cg, cb, ca = Color.unpack(c)
+	local alpha = math.floor(26 * (ca / 255) + 0.5)
+	if alpha <= 0 then return end
+	local pen = Color.pack(cr, cg, cb, alpha)
 	-- GDI+ pixel centres are integer coordinates; ImGui's are at +0.5.
 	local X, Y = ox + 0.5, oy + 0.5
 	local function arc(cx, cy, a0)
@@ -188,6 +190,8 @@ function M.cornerSheen(dc, ox, oy, x1, y1, x2, y2, radius, color)
 		end
 		for i = 1, #pts - 1 do dc:line(pts[i][1], pts[i][2], pts[i + 1][1], pts[i + 1][2], pen, 1) end
 	end
+	-- light falls from above: the whole top edge catches a little of it, the corners the most
+	dc:line(X + l + rad, Y + t, X + r - rad, Y + t, Color.pack(cr, cg, cb, math.min(255, alpha * 2)), 1)
 	for i = 1, 5 do
 		local tx = rad * REACH[i]
 		local ty = tx
@@ -473,9 +477,16 @@ function M.parentBackground(el, dc, st)
 	-- Inside a glass surface (chrome, floating, the floor) the enclosing container painted
 	-- its own rounded fill: the parent's colour as a square would show at its corners (the
 	-- title bar's Ctrl+P keycap on the search pill).
-	if dc.glass_under then return end
+	if dc.glass_under or M.overScene() then return end
 	local bg = M.nativeParentBg(el)
 	if bg then dc:fill(st.x, st.y, st.w, st.h, bg) end
+end
+
+--- Whether the theme draws a scene behind the pages (core.ui.Background). Panels are then
+-- translucent, so a control with no fill of its own must not paint its parent's colour: it
+-- would show as a band on the panel.
+function M.overScene()
+	return require("core.ui.ThemeReactor").palette().background ~= nil
 end
 
 --- iupFlatGetDarkerBgColor: the parent background, darkened as IUP does for SHOWBORDER.

@@ -670,6 +670,7 @@ view_layout:setBudget(function() recalc_shell_budget() end)
 
 function dlg:resize_cb(w, h)
 	title_bar:fit(w)
+	tool_rail:fit(w)
 	WorkspaceFrame.setWidth(w)
 	status_bar:fit(w)
 	recalc_shell_budget(h)
@@ -1016,6 +1017,8 @@ local activity_store = host:activityStore()
 		refresh_tool_status()
 	end)
 	host:onTabChange(refresh_tool_status)
+	-- the sidebar's Settings entry shows chosen while Settings is the open tab
+	host:onTabChange(function() tool_rail:refresh() end)
 	status_timer = host:addTimer({ time = 1000, action = refresh_tool_status, run = status_bar:hasTransient() })
 	-- Keep ActivityPanel's existing update path, but pass only counts to the shell slot.
 	local activity_status = status_bar.setActivity
@@ -1040,6 +1043,8 @@ local activity_panel = ActivityPanel.new({
 	end,
 	show = function(item) return host:revealActivity(item) end,
 	can_show = function(item) return host:canRevealActivity(item) end,
+	-- the sidebar's Activity entry shows chosen while the panel is open
+	on_change = function() tool_rail:refresh() end,
 	anchor = function()
 		local at = iup.GetAttribute(status_bar:activityAnchor(), "SCREENPOSITION")
 		local x, y = tostring(at or ""):match("(-?%d+),(-?%d+)")
@@ -1203,7 +1208,18 @@ for _, profile in ipairs(ORG_PROFILES) do
 		}
 	end
 end
+-- The sidebar lists the tools of the group in front, and that group's own tab bar goes; "Show
+-- tab bar" in the group's menu brings the bar back, and its chevron hands it to the sidebar.
+local function sidebar_tabs_on()
+	return settings_mgr:get("sidebar_tools") ~= false and view_layout:barsVisible() and not pane_grid:isSplit()
+end
+local function set_sidebar_tabs(on)
+	settings_mgr:set("sidebar_tools", on)
+	settings_mgr:save()
+	tool_rail:refresh()
+end
 tab_groups = TabGroups:new({
+	on_sidebar_tabs = set_sidebar_tabs,
 	group_icon = function(strip, name)
 		local icon = group_icons[name]
 		if icon then
@@ -1217,7 +1233,7 @@ tab_groups = TabGroups:new({
 	settings = settings_mgr,
 	extra_icon = function(name)
 		return VectorIcon.imageHandle(iup, {
-			path = platform.path:join(ICON_DIR, name .. ".svg"), size = 16, color = "#b4b9c6",
+			path = platform.path:join(ICON_DIR, name .. ".svg"), size = 16, color = VectorIcon.roleColor("neutral"),
 		})
 	end,
 	on_change = function()
@@ -1281,14 +1297,75 @@ end)
 pane_grid:onLayout(function()
 	schedule_recenter()
 	status_bar:setPaneState(pane_grid:isSplit(), pane_grid:isFocused())
+	tool_rail:refresh()   -- "Focus pane" shows chosen while a pane fills the window
 end)
 
 local toggle_settings
 tool_rail:connect({ groups = tab_groups, order = tab_order, activity = host:activityStore(),
+	on_layout = schedule_recenter,
 	prompt = function()
 		return NameDialog.show({ iup = iup, title = "New Sidebar Group", label = "Group name:", parent = dlg,
 			notify_tree_change = function(w) theme_mgr:themeWidget(w) end })
 	end,
+	-- What the sidebar offers until something is put in it: collapsed, Activity and Settings
+	-- under "+"; extended, the host's own controls in three sections. The tab groups and
+	-- Search have their place in the title bar, so the sidebar does not repeat them.
+	tools = function()
+		if not sidebar_tabs_on() then return end
+		local strip = iup.GetAttributeHandle(tabs, "VALUE")
+		if not (strip and tab_groups:listable(strip)) then
+			-- Settings is in front, say: nothing to list, and no bar to bring back either
+			return
+		end
+		local list, front = {}, iup.GetAttributeHandle(strip, "VALUE")
+		for i, page in ipairs(tab_groups:_children(strip)) do
+			list[i] = { title = iup.GetAttributeId(strip, "TABTITLE", i - 1) or iup.GetAttribute(page, "TABTITLE") or "",
+				image = iup.GetAttribute(page, "TABIMAGE"),
+				selected = front ~= nil and require("core.lib.handle").same(iup, page, front),
+				run = function() tab_groups:reveal(page); host:_applyTabScopes() end }
+		end
+		return iup.GetAttributeId(tabs, "TABTITLE", iup.GetChildPos(tabs, strip)), list
+	end,
+	on_tools = function(listed)
+		local strip = iup.GetAttributeHandle(tabs, "VALUE")
+		-- a page outside any group lists nothing: the bars of the others stay as they are
+		if listed or (strip and tab_groups:isGroupStrip(strip)) or not sidebar_tabs_on() then
+			tab_groups:setSidebarTabs(listed)
+		end
+	end,
+	add_section = "Workspace",
+	on_shortcuts = function(shown) status_bar:setSettingsShown(not shown) end,
+	shortcuts = {
+		{ icon = "list--checked", title = "Activity", tip = "Show background work and its results",
+			selected = function() return activity_panel:isOpen() end,
+			run = function() activity_panel:toggle() end },
+		{ icon = "terminal", title = "Terminal", tip = "Show or hide the terminal (Ctrl+`)",
+			selected = function() return view_layout:terminalVisible() end,
+			run = function() view_layout:toggleTerminal() end },
+		{ icon = "light", section = "View", expanded_only = true,
+			title = function()
+				local t = theme_mgr:activeTheme()
+				return (t and t:isDark()) and "Light mode" or "Dark mode"
+			end,
+			tip = "Switch between light and dark mode",
+			run = function()
+				if theme_mgr:toggleMode() == false then host:setStatus(title_bar:modeTip()) end
+			end },
+		{ icon = "thumbnail--2", title = "Split right", tip = "Move the current tab to a pane on the right", expanded_only = true,
+			run = split_active("right") },
+		{ icon = "fit-to-screen", title = "Focus pane", tip = "Fill the window with the current pane, or restore the split", expanded_only = true,
+			selected = function() return pane_grid:isFocused() end,
+			run = function() pane_grid:toggleFocus() end },
+		{ icon = "update-now", title = "Check for updates", tip = "Check for a newer Lunar and organization pack", expanded_only = true,
+			section = "App",
+			run = function() update_check:checkNow() end },
+		{ icon = "settings", title = "Settings", tip = "Open settings (Ctrl+,)",
+			selected = function()
+				local page = tab_groups:activeLeaf()
+				return page ~= nil and require("core.lib.handle").same(iup, page, settings_view:widget())
+			end,
+			run = function() host:dispatchRoute("lunar://host/settings") end },
+	},
 })
 status_bar:onSettings(function() toggle_settings() end)
 title_bar:onMode(function()
@@ -1298,6 +1375,7 @@ title_bar:onBars(function() view_layout:toggleBars() end)
 title_bar:onTerminal(function() view_layout:toggleTerminal() end)
 local function show_view_state()
 	title_bar:setViewState(view_layout:barsVisible(), view_layout:terminalVisible())
+	tool_rail:refresh()
 end
 view_layout:onChange(show_view_state)
 show_view_state()
@@ -1451,6 +1529,7 @@ theme_mgr:onApply(function()
 		theme_mgr:themeWidget(window.dialog)
 		require("core.ui.WindowChrome").applyFrame(iup, window.dialog, theme_mgr:activeTheme())
 	end
+	tab_groups:themeChanged()
 	title_bar:themeChanged()
 	tool_rail:themeChanged()
 	sync_title_bar()

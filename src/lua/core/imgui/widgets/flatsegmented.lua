@@ -5,16 +5,19 @@
 -- seg_get_value, seg_redraw (draw), seg_select, seg_button, seg_left, seg_right, seg_home,
 -- seg_end, seg_focus, seg_post (the frame repaints), seg_size (natural), seg_create (create),
 -- iupFlatSegmentedNewClass (Classes.define).
+-- Lunar's: IMAGEn before an option's title and ENDIMAGEn after it.
 -- @module core.imgui.widgets.flatsegmented
 local Classes = require("core.imgui.Classes")
 local Element = require("core.imgui.Element")
 local iup = require("core.imgui.iup")
+local Draw = require("core.imgui.Draw")
 local FlatDraw = require("core.imgui.widgets.flatdraw")
 local U = require("core.imgui.widgets.rawutil")
 
 local M = {}
 
 local idiv, atoi = U.idiv, U.atoi
+local IMAGE_GAP = 6   -- between an option's IMAGEn and its title
 local function init_data(d)
 	d._init = true
 	d.count, d.value, d.focused = 2, 0, false
@@ -62,11 +65,39 @@ local function seg_redraw(ih, st, dc)
 		local title = Element.own(ih, "TITLE" .. i)
 		if i == d.value then
 			FlatDraw.gradientBox(dc, ox, oy, x1 + 2, x2 - 2, 2, h - 3, r - 2, sel, nil, true, bg, active)
+			local selborder = U.attr(ih, "PSBORDERCOLOR")
+			if selborder and selborder ~= "" then
+				FlatDraw.roundBorder(dc, ox, oy, x1 + 2, x2 - 2, 2, h - 3, r - 2, 1, selborder, bg, active)
+			end
 		end
 		if title then
 			local c = U.strcolor((i == d.value and seltext) and seltext or fg, 0)
-			U.text(dc, ox, oy, title, x1 + 3, idiv(h - charheight, 2), x2 - x1 - 5, charheight, c, font,
-				U.CENTER + U.LAYOUTCENTER + U.ELLIPSIS)
+			local x, room, align = x1 + 3, x2 - x1 - 5, U.CENTER
+			-- IMAGEn leads its title and ENDIMAGEn follows it, all centred together (Lunar's;
+			-- IUP's has text only)
+			local image = Draw.resolveImage(Element.getHandle(ih, "IMAGE" .. i))
+			local after = Draw.resolveImage(Element.getHandle(ih, "ENDIMAGE" .. i))
+			if image or after then
+				local iw, ih_, aw, ah = 0, 0, 0, 0
+				if image then iw, ih_ = Draw.imageSize(image) end
+				if after then aw, ah = Draw.imageSize(after) end
+				local lead, tail = image and iw + IMAGE_GAP or 0, after and aw + IMAGE_GAP or 0
+				local textw = math.min(math.ceil((font:measure(title))), math.max(0, room - lead - tail))
+				-- images wider than the option stop at its edge: the next one takes the clicks there
+				local pad = math.max(0, idiv(room - lead - textw - tail, 2))
+				dc:clip_push(ox + x1, oy, x2 - x1 + 1, h)
+				if image then
+					dc:image(image, ox + x + pad, oy + idiv(h - ih_, 2), iw, ih_, { inactive = not active })
+				end
+				if after then
+					dc:image(after, ox + x + pad + lead + textw + IMAGE_GAP, oy + idiv(h - ah, 2), aw, ah, { inactive = not active })
+				end
+				dc:clip_pop()
+				x, align = x + pad + lead, 0
+				room = after and textw or math.max(0, room - pad - lead)
+			end
+			if room > 0 then U.text(dc, ox, oy, title, x, idiv(h - charheight, 2), room, charheight, c, font,
+				align + U.LAYOUTCENTER + U.ELLIPSIS) end
 		end
 	end
 	FlatDraw.roundBorder(dc, ox, oy, 0, w - 1, 0, h - 1, r, 1, border, bg, active)

@@ -14,6 +14,7 @@ local Fonts = require("core.imgui.Fonts")
 local M = {}
 
 local function rt() return require("core.imgui.Runtime") end
+local function fit() return require("core.imgui.DialogFit") end
 local function backend() return rt().backend() end
 local function is_main(el) return rt().mainDialog() == el end
 -- the reactive background's `fullscreen` signal (core.ui.Background), when it is loaded
@@ -38,6 +39,11 @@ function M.applyLimits(el, changed, value)
 	end
 	local minw, minh = size("MINSIZE")
 	local maxw, maxh = size("MAXSIZE")
+	if st.data.win and st.data.fit then
+		-- the runtime works the smallest size out from the content, the monitor and MINSIZE
+		if changed == "MINSIZE" then rt().refitDialog(el) end
+		minw, minh = st.data.min_w or minw, st.data.min_h or minh
+	end
 	if is_main(el) or st.data.win then
 		B.window("limits", { min_w = minw or 0, min_h = minh or 0, max_w = maxw or 65535, max_h = maxh or 65535 }, st.data.win or 0)
 	end
@@ -126,6 +132,8 @@ Classes.define({
 				else
 					local dw, dh = M.decorSize(el)
 					st.w, st.h = math.max(1, w - dw), math.max(1, h - dh)
+					st.data.user_sized = false
+					rt().refitDialog(el)
 				end
 			end
 		end,
@@ -227,9 +235,11 @@ Classes.define({
 		local top = 0
 		local menu, Menu = menubar(el)
 		if menu then top = Menu.menubarHeight(menu, L.font(el)) end
-		local child = st.children[1]
-		if child then L.place(child, st.x, st.y + top, st.w, math.max(0, st.h - top)) end
+		fit().place(el, st, L, top)
 	end,
+	squeezes = function(el, st, w, h) return fit().squeezes(el, st, w, h) end,
+	-- the content's view while the dialog scrolls; no clip of its own otherwise
+	clipRect = function(el, st) return fit().clip(el, st) end,
 
 	draw = function(el, st, dc, R)
 		local B = backend()
@@ -247,9 +257,11 @@ Classes.define({
 
 	event = function(el, st, ev, R)
 		local menu, Menu = menubar(el)
+		if fit().event(el, st, ev, R) then return true end
 		if menu and Menu.menubarEvent then return Menu.menubarEvent(menu, ev, R) end
 		return false
 	end,
+	drawAfter = function(el, st, dc, R) fit().draw(el, st, dc, R) end,
 })
 
 -- Timer -----------------------------------------------------------------------------------
@@ -375,7 +387,9 @@ local function themed(dlg)
 	if tm and tm.applyTo then pcall(tm.applyTo, tm, dlg) end
 end
 
-local function build(title, body, buttons, default_index)
+-- `resizable`: a dialog with a field or a list the user may want more of. A message keeps
+-- its text's size, and wraps it when the monitor is narrower than that.
+local function build(title, body, buttons, default_index, resizable)
 	local I = iup()
 	local bg, fg = theme_of()
 	local result = 0
@@ -398,7 +412,8 @@ local function build(title, body, buttons, default_index)
 	local content = { body, I.hbox(row), MARGIN = "20x16", GAP = "16" }
 	local dlg = I.dialog({
 		I.vbox(content),
-		TITLE = title or "", BGCOLOR = bg, FGCOLOR = fg, RESIZE = "NO", MINBOX = "NO", MAXBOX = "NO",
+		TITLE = title or "", BGCOLOR = bg, FGCOLOR = fg, RESIZE = resizable and "YES" or "NO",
+		MINBOX = "NO", MAXBOX = "NO",
 	})
 	if made[default_index or 1] then I.SetAttribute(dlg, "DEFAULTENTER", made[default_index or 1]) end
 	if made[#made] then I.SetAttribute(dlg, "DEFAULTESC", made[#made]) end
@@ -408,7 +423,7 @@ end
 
 function M.message(R, title, message)
 	local I = iup()
-	local body = I.flatlabel({ TITLE = message or "", EXPAND = "HORIZONTAL" })
+	local body = I.flatlabel({ TITLE = message or "", EXPAND = "HORIZONTAL", TEXTWRAP = "YES" })
 	local dlg = build(title, body, { "OK" }, 1)
 	I.Popup(dlg, I.CENTERPARENT, I.CENTERPARENT)
 	I.Destroy(dlg)
@@ -417,7 +432,7 @@ end
 
 function M.alarm(R, title, message, b1, b2, b3)
 	local I = iup()
-	local body = I.flatlabel({ TITLE = message or "", EXPAND = "HORIZONTAL" })
+	local body = I.flatlabel({ TITLE = message or "", EXPAND = "HORIZONTAL", TEXTWRAP = "YES" })
 	local buttons = { b1 or "OK" }
 	if b2 then buttons[2] = b2 end
 	if b3 then buttons[3] = b3 end
@@ -432,7 +447,7 @@ end
 function M.getText(R, title, text)
 	local I = iup()
 	local field = I.text({ VALUE = text or "", EXPAND = "HORIZONTAL", VISIBLECOLUMNS = "30" })
-	local dlg, result = build(title, field, { "OK", "Cancel" }, 1)
+	local dlg, result = build(title, field, { "OK", "Cancel" }, 1, true)
 	I.SetAttribute(dlg, "STARTFOCUS", field)
 	I.Popup(dlg, I.CENTERPARENT, I.CENTERPARENT)
 	local r = result()
@@ -471,7 +486,7 @@ function M.getParam(R, title, action, format, ...)
 		end
 	end
 	lines.GAP = "8"
-	local dlg, result = build(title, I.vbox(lines), { "OK", "Cancel" }, 1)
+	local dlg, result = build(title, I.vbox(lines), { "OK", "Cancel" }, 1, true)
 	I.Popup(dlg, I.CENTERPARENT, I.CENTERPARENT)
 	local r = result()
 	local out = {}
@@ -500,7 +515,7 @@ function M.listDialog(R, kind, title, size, list, op, max_col, max_lin, marks)
 	local init = { EXPAND = "YES", VISIBLELINES = tostring(math.min(size or 8, 12)), VALUE = tostring(op or 1) }
 	for i, item in ipairs(list or {}) do init[tostring(i)] = item end
 	local l = I.flatlist(init)
-	local dlg, result = build(title, l, { "OK", "Cancel" }, 1)
+	local dlg, result = build(title, l, { "OK", "Cancel" }, 1, true)
 	I.Popup(dlg, I.CENTERPARENT, I.CENTERPARENT)
 	local r = result()
 	local v = tonumber(I.GetAttribute(l, "VALUE")) or 0
@@ -522,7 +537,7 @@ Classes.define({
 	defaults = { DIALOGTYPE = "MESSAGE", BUTTONS = "OK", BUTTONDEFAULT = "1" },
 	popup = function(el, st, R)
 		local I = iup()
-		local body = I.flatlabel({ TITLE = Element.getAttribute(el, "VALUE") or "", EXPAND = "HORIZONTAL" })
+		local body = I.flatlabel({ TITLE = Element.getAttribute(el, "VALUE") or "", EXPAND = "HORIZONTAL", TEXTWRAP = "YES" })
 		local buttons = BUTTONS[(Element.getAttribute(el, "BUTTONS") or "OK"):upper()] or BUTTONS.OK
 		local dlg, result = build(Element.getAttribute(el, "TITLE"), body, buttons, tonumber(Element.getAttribute(el, "BUTTONDEFAULT")) or 1)
 		I.Popup(dlg, I.CENTERPARENT, I.CENTERPARENT)

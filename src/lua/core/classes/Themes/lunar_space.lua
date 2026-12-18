@@ -110,6 +110,9 @@ local function limb(id, stops)
 	out[#out + 1] = '</radialGradient>'
 	return table.concat(out)
 end
+-- One orbital trace ties the emblem to the foot of the rail in both modes.
+local ORBIT = '<ellipse cx="100" cy="120" rx="98" ry="46" transform="rotate(-32 100 120)"'
+	.. ' fill="none" stroke="#96B5DD" stroke-width="1.4" stroke-opacity="0.52"/>'
 local STAR = 'M 150 70 L 154 84 L 168 88 L 154 92 L 150 106 L 146 92 L 132 88 L 146 84 Z'
 
 -- The glows' gradients (colour, alpha, mid), for the contrast audit's geometry. A nebula's
@@ -253,7 +256,7 @@ M.SVG = {
 		.. limb("c", { { 0.42, "#8E9FB8" }, { 0.62, "#B4C2D6" }, { 0.84, "#DCE4EF" }, { 0.95, "#EEF3FA" }, { 1, "#F8FAFD" } })
 		.. glow("h", "#C9D6F0", 0.22, 0.50) .. '</defs>'
 		.. '<ellipse cx="96" cy="120" rx="96" ry="118" fill="url(#h)"/>'
-		.. '<path d="' .. CRESCENT .. '" fill="url(#c)" transform="rotate(12 100 120)"/>'
+		.. ORBIT .. '<path d="' .. CRESCENT .. '" fill="url(#c)" transform="rotate(12 100 120)"/>'
 		.. '<path d="' .. STAR .. '" fill="#FFFFFF" fill-opacity="0.95"/>'),
 	-- by day: a pearl-blue body, its inner edge shaded deeper so the whole shape holds
 	-- against the pale rail, in a faint white halo
@@ -261,7 +264,7 @@ M.SVG = {
 		.. limb("c", { { 0.42, "#6F86AF" }, { 0.66, "#7F95BC" }, { 0.88, "#A2B4CE" }, { 1, "#B7C6DB" } })
 		.. glow("h", "#FFFFFF", 0.30, 0.50) .. '</defs>'
 		.. '<ellipse cx="96" cy="120" rx="96" ry="118" fill="url(#h)"/>'
-		.. '<path d="' .. CRESCENT .. '" fill="url(#c)" transform="rotate(12 100 120)"/>'
+		.. ORBIT .. '<path d="' .. CRESCENT .. '" fill="url(#c)" transform="rotate(12 100 120)"/>'
 		.. '<path d="' .. STAR .. '" fill="#7F95BC"/>'),
 }
 M.MOON_PHASES = {}
@@ -292,7 +295,8 @@ local function sun_at(mode, W, H)
 	return nx + (dx - nx) * t, ny + (dy - ny) * t
 end
 M.sun_at = sun_at
-local CRESCENT_Y = -230
+local CRESCENT_Y = -116
+M.CRESCENT_Y = CRESCENT_Y
 -- The crescent art is lit on its left (its limb faces 180 degrees): turned so the limb
 -- faces the sun.
 local function toward_sun(rail_w)
@@ -303,15 +307,15 @@ local function toward_sun(rail_w)
 		return math.deg(math.atan2(sy - cy, sx - cx)) - 180
 	end
 end
--- In once the rail has finished extending: slides 32 px in and fades up as `rail_settled`
+-- In once the rail has finished extending: slides 12 px in and fades up as `rail_settled`
 -- eases 0 -> 1; gone the moment the rail starts to collapse. It never lies under the rail's
 -- labels: `rail_room` (px free between the rail's last entry and its foot) fades it out
 -- before the entries reach it.
 local function crescent(art, rail_w, opacity)
-	return { svg = art, width = 150, height = 180, unit = "px", x = rail_w / 2, y = CRESCENT_Y, raster = 1.5, above = true,
-		dx = { signal = "rail_settled", from = -32, to = 0, ease = "smooth" },
+	return { svg = art, width = 74, height = 88, unit = "px", x = rail_w / 2, y = CRESCENT_Y, raster = 1.5, above = true,
+		dx = { signal = "rail_settled", from = -12, to = 0, ease = "smooth" },
 		opacity = { mul = { { signal = "rail_settled", from = 0, to = 1, ease = "smooth" }, opacity,
-			{ signal = "rail_room", from = 0, to = 1, range = { 270, 320 } } } },
+			{ signal = "rail_room", from = 0, to = 1, range = { 202, 250 } } } },
 		rotation = toward_sun(rail_w),
 		deps = { "mode", "width", "height", "rail_settled", "rail_room" },
 		parallax = 2, labels = false }
@@ -331,11 +335,12 @@ M.by_mode = by_mode
 
 -- Stars in the frame strips (where labels sit) are capped at this; behind the sheet the
 -- veil bounds what they do to its text, so there they may be brighter.
-M.FRAME_STARS = 0.34
+M.FRAME_STARS = 0.15
 -- Behind the sheet a star's core, over the brightest night sky and a nebula's peak, under
 -- the veil's tint must stay inside its luminance bound (0.0622): the veil draws its body as
 -- a plain fill there, bounding only where the moon and the galaxy's core are (Glass).
-M.BODY_STARS = 0.50
+-- The clearer the veil, the dimmer they must be: the shell shows the sky's colour, not specks.
+M.BODY_STARS = 0.22
 -- The strips round the sheet where the frame's labels lie (px): the title strip, the
 -- status strip and the rail (with the sheet's gap), as wide as the rail is.
 local function labels(rail_w)
@@ -362,45 +367,47 @@ function M.background(rail_w)
 				opacity = by_mode(0, 0.75, { 0.35, 1 }), dy = by_mode(80, 0), parallax = 6 },
 			{ svg = S.haze, width = 700, height = 280, raster = 0.5, x = 0.70, y = 0.62, glow = G.haze,
 				opacity = by_mode(0, 0.55, { 0.45, 1 }), dy = by_mode(60, 0), parallax = 4 },
-			-- night nebulae fade with the dark
-			{ svg = S.nebula_violet, width = 1200, height = 900, raster = 0.5, x = 0.80, y = 0.36, glow = G.nebula_violet,
-				opacity = by_mode(0.75, 0, { 0, 0.55 }), parallax = 5,
+			-- night nebulae fade with the dark (rich deep-space atmosphere within audit luminance bounds)
+			{ svg = S.nebula_violet, width = 1200, height = 900, raster = 0.5, x = 0.92, y = 0.18, glow = G.nebula_violet,
+				opacity = by_mode(0.80, 0, { 0, 0.55 }), parallax = 5,
 				scale = { signal = "time", wave = "sine", period = 40, min = 1, max = 1.04 } },
-			{ svg = S.nebula_teal, width = 1000, height = 760, raster = 0.5, x = 0.30, y = 0.78, glow = G.nebula_teal,
-				opacity = by_mode(0.55, 0, { 0, 0.55 }), parallax = 3 },
+			{ svg = S.nebula_teal, width = 1000, height = 760, raster = 0.5, x = 0.04, y = 0.93, glow = G.nebula_teal,
+				opacity = by_mode(0.66, 0, { 0, 0.55 }), parallax = 3 },
 			-- far stars: many, faint, slow twinkle, a little parallax
-			{ kind = "stars", count = 320, seed = 11, size = { 0.9, 2.0 },
+			{ kind = "stars", count = 175, seed = 11, size = { 0.9, 2.0 },
 				colors = { "#FFFFFF", "#DDE6FF", "#FFF1DC" },
-				twinkle = { amount = 0.45, share = 0.35, period = { 3, 8 } },
+				twinkle = { amount = 0.24, share = 0.35, period = { 3, 8 } },
 				opacity = by_mode(M.BODY_STARS, 0, { 0, 0.6 }), frame = frame_band(rail_w), parallax = 3 },
 			-- near stars: few, brighter, more parallax
-			{ kind = "stars", count = 46, seed = 29, size = { 1.6, 3.0 },
+			{ kind = "stars", count = 22, seed = 29, size = { 1.6, 3.0 },
 				colors = { "#FFFFFF", "#CFE0FF", "#FFE6C4" },
-				twinkle = { amount = 0.55, share = 0.6, period = { 2.5, 6 } },
+				twinkle = { amount = 0.32, share = 0.6, period = { 2.5, 6 } },
 				opacity = by_mode(M.BODY_STARS, 0, { 0, 0.5 }), frame = frame_band(rail_w), parallax = 9 },
 			-- a spiral galaxy, lower right, swaying a few degrees over a minute and a half; by day
 			-- a pale wisp
 			-- (only its core, a disc 46/160 of its half side, can pass the veil's bound: `hot` is
 			-- that over the box's half diagonal)
-			{ svg = S.galaxy, size = 420, raster = 1.1, x = 0.74, y = 0.78, parallax = 8, labels = false, hot = 0.21,
-				opacity = by_mode(0.90, 0.80), tint = by_mode("#FFFFFF", "#7F95C2"),
+			{ svg = S.galaxy, size = 540, raster = 1.1, x = 0.92, y = 0.91, parallax = 3, labels = false, hot = 0.21,
+				opacity = by_mode(0.42, 0.12), tint = by_mode("#FFFFFF", "#7F95C2"),
 				rotation = { signal = "time", wave = "sine", period = 90, min = -3, max = 3 } },
-			-- the moon, right of the pages' content below their header band: it waxes from a
+			-- the moon, only while the mode changes (at rest it would lie behind text; the
+			-- sidebar's crescent is the night's moon), right of the pages' content: it waxes from a
 			-- crescent to full as the sky brightens, then fades as the sun takes its place
 			-- (its lit disc, R of the art's 128 half side, is what can pass the veil's bound)
 			{ svg = { signal = "mode", set = M.MOON_PHASES, range = { 0, 0.5 } }, size = M.BODY.size, unit = "px",
 				x = M.BODY.x, y = M.BODY.y, rotation = M.MOON.turn, parallax = M.BODY.parallax, labels = false, hot = 0.47,
 				whole = true,
-				opacity = wide_only(by_mode(1, 0, { 0.52, 0.72 })) },
+				opacity = wide_only({ mul = { by_mode(0, 0.6, { 0, 0.3 }), by_mode(1, 0, { 0.52, 0.72 }) } }) },
 			-- the sun rises along its path (M.SUN) as the sky brightens
 			{ svg = S.sun, size = M.BODY.size, unit = "px", x = sun_x, y = sun_y, parallax = M.BODY.parallax, labels = false,
 				whole = true,
-				opacity = wide_only(by_mode(0, 1, { 0.40, 1 })), scale = by_mode(0.7, 1, { 0.4, 1 }),
+				-- faint: by day it lies behind the page's right-hand text
+				opacity = wide_only(by_mode(0, 0.12, { 0.40, 1 })), scale = by_mode(0.7, 1, { 0.4, 1 }),
 				deps = { "mode", "width", "height" } },
-			-- the extended sidebar's crescent, low in the rail and over the frame's tint (it
-			-- never lies under the rail's labels: `rail_room`); silver at night, pearl by day
-			crescent(S.crescent, rail_w, by_mode(1, 0, { 0, 0.6 })),
-			crescent(S.crescent_day, rail_w, by_mode(0, 1, { 0.4, 1 })),
+			-- the extended sidebar's crescent, anchored low in the rail and over the frame's tint (it
+			-- never lies under the rail's labels: `rail_room`); quiet silver at night, pearl by day
+			crescent(S.crescent, rail_w, by_mode(0.32, 0, { 0, 0.6 })),
+			crescent(S.crescent_day, rail_w, by_mode(0, 0.40, { 0.4, 1 })),
 		},
 	}
 end

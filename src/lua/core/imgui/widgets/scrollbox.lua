@@ -75,6 +75,7 @@ local function set_pos(e, st, x, y)
 	st.data.posx = clamp(num(x), 0, math.max(0, (st.data.xmax or 0) - dx))
 	st.data.posy = clamp(num(y), 0, math.max(0, (st.data.ymax or 0) - dy))
 	local child = user_child(e)
+	local invalidate = "paint"
 	local text = native_text_child(e)
 	if text then
 		-- iFlatScrollBoxUpdateChildPos, native mode: the EDIT stays put and POSY becomes its
@@ -97,25 +98,34 @@ local function set_pos(e, st, x, y)
 	elseif child then
 		local cs = Element.state(child)
 		-- less the space YIELD gave up (layout), so a later SCROLLTO keeps the child's end in view
-		if cs then cs.x, cs.y = st.x - st.data.posx, st.y - st.data.posy - (st.data.yielded or 0) end
+		if cs then
+			local ox, oy = pair(own(e, "CHILDOFFSET"))
+			cs.x = st.x + (ox or 0) - st.data.posx
+			cs.y = st.y + (oy or 0) - st.data.posy - (st.data.yielded or 0)
+			-- Rectangles are absolute. Moving the container alone leaves its controls
+			-- painted and clickable at their old positions until another layout.
+			if #cs.children > 0 then invalidate = "layout" end
+		end
 	end
-	Element.hooks.invalidate(e, "paint", "POS")
+	Element.hooks.invalidate(e, invalidate, "POS")
 	local cb = Element.call(e, "SCROLL_CB", 0, st.data.posx, st.data.posy)
 	if cb == nil then Element.call(e, "FLATSCROLL_CB") end
 	Element.call(e, "LAYOUTUPDATE_CB")
 	FlatScrollbar.sync(e)
 end
 
-local function scroll_to_child(e, st, child)
-	local x, y = st.data.posx or 0, st.data.posy or 0
-	local c = child
+-- The target and viewport already share a coordinate system. Adding the
+-- intervening containers' origins again would overshoot a nested target.
+local function scroll_to_child(e, st, child, move)
+	local cs = Element.state(child)
+	local c = cs and cs.parent
 	while c and c ~= e do
-		local cs = Element.state(c)
-		x = x + (cs and cs.x or 0)
-		y = y + (cs and cs.y or 0)
-		c = cs and cs.parent
+		local parent = Element.state(c)
+		c = parent and parent.parent
 	end
-	if c == e then set_pos(e, st, x, y) end
+	if c == e then
+		move(e, st, cs.x - st.x + math.floor(num(st.data.posx)), cs.y - st.y + math.floor(num(st.data.posy)))
+	end
 end
 
 local function scroll_set(e, st, value, handle)
@@ -126,7 +136,7 @@ local function scroll_set(e, st, value, handle)
 	elseif name:match("^%s*-?%d+%s*,%s*-?%d+") then
 		local x, y = name:match("^%s*(-?%d+)%s*,%s*(-?%d+)")
 		set_pos(e, st, x, y)
-	elseif handle then scroll_to_child(e, st, handle)
+	elseif handle then scroll_to_child(e, st, handle, set_pos)
 	end
 	return false
 end
@@ -188,14 +198,17 @@ local function scroll_place_for(native)
 		-- If the child is greater than the box, it keeps its natural size, else it gets the
 		-- box's. The fork's FITCONTENT measures what the child cannot give up instead.
 		local need_w, need_h = L.natural(c)
+		local gutter = 0
 		if not native and yes(attr(e, "FITCONTENT")) then
+			-- the themed bar stands SB_INSET off the edge: clear that, and as much again beside it
+			if sb_size > 0 then gutter = 2 * num(attr(e, "SB_INSET"), 0) end
 			need_w = math.min(need_w, L.minContent(c, true))
 			need_h = math.min(need_h, L.minContent(c, false))
 		end
 		local w, h, has_h, has_v = st.w, st.h, false, false
 		if need_w > st.w then w = need_w; has_h = sb_horiz end
 		if need_h > st.h then h = need_h; has_v = sb_vert end
-		if not has_h and has_v then w = w - sb_size end -- reduce expand space
+		if not has_h and has_v then w = math.max(0, w - sb_size - gutter) end -- reduce expand space
 		if has_h and not has_v then h = h - sb_size end
 		local cw, ch = L.currentSize(c, w, h)
 		-- the actual child size is the virtual area
@@ -244,6 +257,25 @@ local function scroll_place_for(native)
 end
 local scroll_place = scroll_place_for(false)
 
+--- Content running past the bottom edge fades out instead of stopping at a hard cut, so a
+-- line sliced by the edge reads as "more below", not as a layout fault. Short and partial:
+-- a control under it must still read as live, not disabled. SCROLLFADE is the
+-- colour of the surface under the box; without it nothing is drawn.
+local function scroll_fade(e, st, dc)
+	local fade = attr(e, "SCROLLFADE")
+	local d = st.data
+	if not fade or fade == "" or not d or not d.ymax or not d.dy or d.dy <= 0 then return end
+	local left = d.ymax - d.dy - num(d.posy)
+	if left <= 1 then return end
+	local h = math.min(18, math.floor(d.dy / 4), math.ceil(left))
+	local bar = num(attr(e, "SCROLLBARSIZE"), 15) + num(attr(e, "SB_INSET"), 0) * 2
+	if h < 6 or st.w - bar <= 0 then return end
+	local Color = require("core.imgui.Color")
+	fade = Color.parse(fade)
+	if not fade then return end
+	dc:gradient(st.x, st.y + st.h - h, st.w - bar, h, Color.alpha(fade, 0.001), Color.alpha(fade, 0.8), "VERTICAL")
+end
+
 local function scroll_event(e, st, ev, rt)
 	if ev.type == "wheel" then
 		return FlatScrollbar.on_wheel(e, ev.dy or 0)
@@ -264,7 +296,7 @@ local scroll_def = {
 	clipsContent = true, -- iupLayoutMinContent: it scrolls
 	-- the bars are canvases with ZORDER=TOP: painted and hit after the content
 	visibleChildren = FlatScrollbar.visible_children, defaults = scroll_defaults(),
-	natural = scroll_natural, place = scroll_place, event = scroll_event,
+	natural = scroll_natural, place = scroll_place, event = scroll_event, drawAfter = scroll_fade,
 	create = function(e) FlatScrollbar.create(e) end,
 	-- iup_flatscrollbox.c: "set expand to its own expand so it will not depend on children"
 	childrenExpand = function(el, st) return st.expand end,
@@ -478,23 +510,6 @@ local function native_event(e, st, ev, rt)
 	return false
 end
 
---- iScrollBoxSetScrollToChildHandleAttrib: scroll to the child's place in the content.
-local function native_scroll_to_child(e, st, child)
-	local cs = Element.state(child)
-	if not cs or child == e then return false end
-	local c, inside = cs.parent, false
-	while c do
-		if c == e then inside = true; break end
-		local s = Element.state(c)
-		c = s and s.parent
-	end
-	if not inside then return false end
-	local x = cs.x - st.x + math.floor(num(st.data.posx))
-	local y = cs.y - st.y + math.floor(num(st.data.posy))
-	native_set_pos(e, st, x, y)
-	return false
-end
-
 local native_def = {
 	name = "scrollbox", children = 1, clipsContent = true,
 	clipRect = function(e, st) return Win.client(e, st) end,
@@ -539,11 +554,11 @@ local native_def = {
 		end,
 		SCROLLTOCHILD = function(e, st, value, handle)
 			local h = handle or (type(value) == "string" and require("core.imgui.iup").GetHandle(value))
-			if h then native_scroll_to_child(e, st, h) end
+			if h then scroll_to_child(e, st, h, native_set_pos) end
 			return false
 		end,
 		SCROLLTOCHILD_HANDLE = function(e, st, value, handle)
-			if handle then native_scroll_to_child(e, st, handle) end
+			if handle then scroll_to_child(e, st, handle, native_set_pos) end
 			return false
 		end,
 		POSX = function(e, s, v) native_set_pos_attr(e, s, false, v) return false end,

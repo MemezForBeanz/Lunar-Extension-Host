@@ -354,7 +354,7 @@ function M.addTab(self, title, widget, owner, opts)
     iup.SetAttribute(tab_widget, "TABTITLE", title)
     if opts and opts.icon then
         require("core.ui.Kit").bindIcon(iup, tab_widget, opts.icon,
-            { attribute = "TABIMAGE", size = 16, role = "neutral" })
+            { attribute = "TABIMAGE", size = 16, role = opts.icon_role or "neutral" })
     end
     -- Tag the tab with a unique id so the active owner can be resolved from the
     -- focused control anywhere inside the tab tree. This is more robust than asking

@@ -926,7 +926,7 @@ function TabOrder:_showMenu(strip, pos)
 
 	if record then
 		items[#items + 1] = {
-			title = groups:isCollapsed(child) and "Show tab bar" or "Hide tab bar",
+			title = (groups:isCollapsed(child) or groups.inSidebar and groups:inSidebar(child)) and "Show tab bar" or "Hide tab bar",
 			action = function() groups:toggleCollapsed(child) end,
 		}
 		items[#items + 1] = {

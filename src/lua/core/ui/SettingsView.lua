@@ -781,7 +781,7 @@ function SettingsView:addSection(category, opts, mapped)
         TITLE = category, ALIGNMENT = "ALEFT:ACENTER", EXPAND = "HORIZONTAL",
         THEMEROLE = (#self._sections == 0) and "settings_nav_on" or "settings_nav",
     }
-    if opts.icon then Kit.iconize(iup, { { nav_btn, opts.icon } }) end
+    if opts.icon then Kit.iconize(iup, { { nav_btn, opts.icon, opts.icon_role } }) end
     function nav_btn:flat_action()
         sv:_goTo(section)
         return iup.DEFAULT

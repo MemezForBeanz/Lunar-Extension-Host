@@ -203,6 +203,7 @@ struct Popup {
     ImDrawList *lists[2] = {nullptr, nullptr};
     Rect at;   /* the client rect Lua draws it at, main-client coordinates */
     bool visible = false, shown = false, modal = false, close = false, drawn = false;
+    bool placing = false;   /* Lua is placing it: it sets the size for the new monitor itself */
     std::string title;
     int min_w = 0, min_h = 0, max_w = 65535, max_h = 65535;
     /* An overlay window (a menu, a dropdown list, a tooltip that left its owner's surface):
@@ -345,6 +346,23 @@ UINT window_dpi(HWND hwnd) {
     static Fn fn = (Fn)(void*)GetProcAddress(GetModuleHandleA("user32.dll"), "GetDpiForWindow");
     if (fn && hwnd) return fn(hwnd);
     HDC dc = GetDC(nullptr); UINT d = (UINT)GetDeviceCaps(dc, LOGPIXELSX); ReleaseDC(nullptr, dc); return d ? d : 96;
+}
+
+/* The DPI windows get on a monitor (shcore is loaded only for this). */
+UINT monitor_dpi(HMONITOR mon, HWND fallback) {
+    typedef HRESULT (WINAPI *Fn)(HMONITOR, int, UINT*, UINT*);
+    static Fn fn = [] { HMODULE m = LoadLibraryExW(L"shcore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        return m ? (Fn)(void*)GetProcAddress(m, "GetDpiForMonitor") : nullptr; }();
+    UINT x = 0, y = 0;
+    if (fn && mon && SUCCEEDED(fn(mon, 0 /* MDT_EFFECTIVE_DPI */, &x, &y)) && x) return x;
+    return window_dpi(fallback);
+}
+
+/* A client rect grown to the window that has it, at `dpi`. */
+void add_frame(RECT &r, DWORD style, DWORD ex, UINT dpi) {
+    typedef BOOL (WINAPI *Fn)(LPRECT, DWORD, BOOL, DWORD, UINT);
+    static Fn fn = (Fn)(void*)GetProcAddress(GetModuleHandleA("user32.dll"), "AdjustWindowRectExForDpi");
+    if (fn) fn(&r, style, FALSE, ex, dpi); else AdjustWindowRectEx(&r, style, FALSE, ex);
 }
 
 void enable_dpi() {
@@ -672,7 +690,19 @@ LRESULT CALLBACK popup_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_ERASEBKGND: return 1;
     case WM_SIZE: if (w != SIZE_MINIMIZED) call_paint(); return 0;
     case WM_PAINT: { PAINTSTRUCT ps; BeginPaint(h, &ps); EndPaint(h, &ps); if (g.in_sizemove) call_paint(); return 0; }
+    case 0x02E4: /* WM_GETDPISCALEDSIZE */
+        /* Lua lays the content out in pixels, at the main window's scale: on a monitor with
+           another scale the window keeps its client and only its frame changes. Windows'
+           own suggestion scales the client too, which cut fields and buttons off. */
+        if (p) {
+            RECT r; GetClientRect(h, &r);
+            add_frame(r, p->style, p->ex, (UINT)w);
+            SIZE *s = (SIZE*)l; s->cx = r.right - r.left; s->cy = r.bottom - r.top;
+            return TRUE;
+        }
+        break;
     case WM_DPICHANGED: {
+        if (p && p->placing) return 0;
         RECT *r = (RECT*)l;
         SetWindowPos(h, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
         return 0;
@@ -2768,12 +2798,21 @@ int l_window(lua_State *L) {
             Rect cur = popup_client(p);
             if (cur.x != r.x || cur.y != r.y || cur.w != r.w || cur.h != r.h) {
                 POINT o = {0, 0}; ClientToScreen(g.hwnd, &o);
-                RECT wr = {o.x + r.x, o.y + r.y, o.x + r.x + r.w, o.y + r.y + r.h};
-                typedef BOOL (WINAPI *Fn)(LPRECT, DWORD, BOOL, DWORD, UINT);
-                static Fn fn = (Fn)(void*)GetProcAddress(GetModuleHandleA("user32.dll"), "AdjustWindowRectExForDpi");
-                if (fn) fn(&wr, p->style, FALSE, p->ex, window_dpi(p->hwnd)); else AdjustWindowRectEx(&wr, p->style, FALSE, p->ex);
-                SetWindowPos(p->hwnd, nullptr, wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top,
-                    SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
+                const RECT client = {o.x + r.x, o.y + r.y, o.x + r.x + r.w, o.y + r.y + r.h};
+                /* the frame is the one it has on the monitor it goes to; should Windows
+                   settle on another DPI, the second pass uses that */
+                UINT dpi = monitor_dpi(MonitorFromRect(&client, MONITOR_DEFAULTTONEAREST), p->hwnd);
+                for (int pass = 0; pass < 2; pass++) {
+                    RECT wr = client;
+                    add_frame(wr, p->style, p->ex, dpi);
+                    p->placing = true;
+                    SetWindowPos(p->hwnd, nullptr, wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top,
+                        SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
+                    p->placing = false;
+                    UINT now = window_dpi(p->hwnd);
+                    if (now == dpi) break;
+                    dpi = now;
+                }
             }
         }
         p->at = r; p->visible = true;
@@ -2789,7 +2828,20 @@ int l_window(lua_State *L) {
         lua_pushboolean(L, p->close); p->close = false;
         lua_pushboolean(L, IsIconic(p->hwnd));
         lua_pushboolean(L, GetForegroundWindow() == p->hwnd);
-        return 7;
+        lua_pushboolean(L, g.in_sizemove);
+        lua_pushboolean(L, IsZoomed(p->hwnd));
+        return 9;
+    }
+    if (is("popup_frame")) {
+        /* what its frame adds around the client on the monitor at (x, y) */
+        Popup *p = popup_by_id((int)luaL_checkinteger(L, 2));
+        if (!p) return 0;
+        POINT pt = {0, 0}; ClientToScreen(g.hwnd, &pt);
+        pt.x += (int)luaL_optnumber(L, 3, 0); pt.y += (int)luaL_optnumber(L, 4, 0);
+        RECT r = {0, 0, 0, 0};
+        add_frame(r, p->style, p->ex, monitor_dpi(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), p->hwnd));
+        lua_pushinteger(L, -r.left); lua_pushinteger(L, -r.top); lua_pushinteger(L, r.right); lua_pushinteger(L, r.bottom);
+        return 4;
     }
     if (is("popup_hwnd")) {
         Popup *p = popup_by_id((int)luaL_checkinteger(L, 2));

@@ -448,12 +448,15 @@ function M.run(dialog, w, h)
 	if not st then return end
 	stats.runs = stats.runs + 1
 	font_environment(dialog)
-	shrink_flag = Element.getAttribute(dialog, "SHRINK") == "YES"
+	local shrink = Element.getAttribute(dialog, "SHRINK") == "YES"
+	local squeezes = st.class.squeezes
 	for _ = 1, WRAP_PASSES do
 		rewrap = false
 		compute(dialog)
 		st.x, st.y = 0, 0
 		st.w, st.h = floor(w or st.nat_w), floor(h or st.nat_h)
+		-- a secondary dialog smaller than its content shrinks it before it scrolls (DialogFit)
+		shrink_flag = shrink or (squeezes and squeezes(dialog, st, st.w, st.h)) or false
 		M.placeChildren(dialog, st)
 		if not rewrap then break end
 	end

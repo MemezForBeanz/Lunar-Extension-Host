@@ -227,6 +227,7 @@ local ROLE_PALETTE_KEY = {
 	brand   = "brandMark",
 	text    = "text",
 	on_accent = "accentText",
+	on_danger = "dangerText",
 	disabled = "borderStrong01",
 }
 
@@ -264,7 +265,11 @@ function VectorIcon.roleColor(role)
 	end
 	local key = ROLE_PALETTE_KEY[role]
 	local raw = key and pal[key]
+	-- a theme whose main button isn't its accent colour names that button's own ink
+	if role == "on_accent" then raw = pal.primaryText or raw end
 	if role == "brand" and not raw then return VectorIcon.roleColor("neutral") end
+	-- a palette with no fill of its own for danger draws on its error colour as on its accent
+	if role == "on_danger" and not raw then return VectorIcon.roleColor("on_accent") end
 	return (raw and rgb_string_to_hex(raw)) or fallback
 end
 

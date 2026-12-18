@@ -32,7 +32,10 @@ function M.new(iup, opts)
     local title = L.pageTitle(iup, opts.title or "")
     self.title = title
     iup.SetAttribute(title, "TEXTELLIPSIS", "YES")
-    if opts.icon then Kit.bindIcon(iup, title, opts.icon) end
+    if opts.icon then
+        Kit.bindIcon(iup, title, opts.icon, { role = opts.icon_role })
+        iup.SetAttribute(title, "SPACING", "8")
+    end
     self.primary = opts.primary and opts.primary.widget or Kit.button(iup, { title = "", role = "primary_btn" })
     self.primaryIconTarget = opts.primary and opts.primary.iconWidget or self.primary
     -- Custom action groups must not compete with the state line for spare width.

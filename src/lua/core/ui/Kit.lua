@@ -44,6 +44,9 @@ M.STATUS = {
 local icon_dir
 local bound_iup
 
+--- `M.icon` draws a picture in its own colours with the role "original".
+M.ORIGINAL_ICONS = true
+
 --- Say where the Carbon icon set lives. The host calls this once at startup.
 function M.setIconDir(dir) icon_dir = dir end
 
@@ -52,8 +55,13 @@ function M.setIconDir(dir) icon_dir = dir end
 -- @tparam string name icon file name, no extension
 -- @tparam[opt=16] number size
 -- @tparam[opt="neutral"] string role a `VectorIcon.roleColor` role
+--   ("original": an SVG or PNG path's own colours, such as a product's mark)
 function M.icon(iup, name, size, role)
 	if not (VectorIcon and VectorIcon.available and icon_dir) then return nil end
+	if role == "original" then
+		local ok, handle = pcall(VectorIcon.logoHandle, iup, name:match("%.%a+$") and name or name .. ".svg", size or M.ICON_BUTTON)
+		return ok and handle or nil
+	end
 	local ok, handle = pcall(VectorIcon.imageHandle, iup, {
 		path = (name:find("[/\\]") and name or (icon_dir .. "/" .. name)) .. ".svg",
 		size = size or M.ICON_BUTTON,
@@ -81,7 +89,7 @@ local function paint(iup, widget, spec)
 		pcall(iup.SetAttributeId, strip, "TABIMAGE", iup.GetChildPos(strip, widget), handle)
 	end
 	if attribute == "IMAGE" then
-		local faded = M.icon(iup, name, tonumber(size), "disabled")
+		local faded = role ~= "original" and M.icon(iup, name, tonumber(size), "disabled")
 		if faded then iup.SetAttribute(widget, "IMAGEINACTIVE", faded) end
 	end
 end
@@ -118,7 +126,8 @@ function M.bindIcon(iup, widget, name, opts)
 	local role = opts.role
 	if not role then
 		local widget_role = iup.GetAttribute(widget, "THEMEROLE")
-		if widget_role == "primary_btn" or widget_role == "danger_solid" then role = "on_accent"
+		if widget_role == "primary_btn" then role = "on_accent"
+		elseif widget_role == "danger_solid" then role = "on_danger"
 		elseif widget_role == "danger_btn" then role = "error"
 		elseif attribute == "IMAGE" then role = "text"
 		else role = "neutral" end
@@ -246,12 +255,12 @@ end
 
 --- Put Carbon icons on a set of existing buttons.
 -- @tparam userdata iup
--- @tparam table map `{ { button, icon_name }, ... }`; nil buttons are skipped
+-- @tparam table map `{ { button, icon_name[, role] }, ... }`; nil buttons are skipped
 function M.iconize(iup, map)
 	for _, pair in ipairs(map) do
 		local button, name = pair[1], pair[2]
 		if button then
-			M.bindIcon(iup, button, name)
+			M.bindIcon(iup, button, name, { role = pair[3] })
 			iup.SetAttribute(button, "IMAGEPOSITION", "LEFT")
 			iup.SetAttribute(button, "SPACING", "6")
 		end

@@ -31,6 +31,25 @@ describe("imgui scrollbox", function()
 		assert.are.equal("126", iup.GetAttribute(box, "POSY"))
 	end)
 
+	it("moves nested controls with the thumb and scrolls to a target from a nonzero origin", function()
+		local runtime = require("core.imgui.Runtime")
+		runtime.init(require("core.imgui.backend.Null").new())
+		local target = iup.flatbutton{ TITLE = "Edit" }
+		local body = iup.vbox{ iup.canvas{ RASTERSIZE = "80x120" }, iup.vbox{ target }, iup.canvas{ RASTERSIZE = "80x250" } }
+		local box = iup.flatscrollbox{ body, EXPAND = "YES", FLATSCROLLBAR = "VERTICAL" }
+		local dlg = iup.dialog{ iup.vbox{ box, MARGIN = "10x20" }, RASTERSIZE = "300x150", SHRINK = "YES" }
+		iup.Show(dlg); runtime.frame()
+		local top, before = Element.state(box).y, Element.state(target).y
+		assert.is_true(top > 0 and before > top)
+		iup.SetAttribute(box, "POSY", "20"); runtime.frame()
+		assert.equal(before - 20, Element.state(target).y)
+		iup.SetAttribute(box, "SCROLLTOCHILD_HANDLE", target); runtime.frame()
+		assert.equal(top, Element.state(target).y)
+		iup.SetAttribute(box, "SCROLLTO", "TOP"); runtime.frame()
+		assert.equal(before, Element.state(target).y)
+		iup.Destroy(dlg)
+	end)
+
 	it("YIELD gives up leading space instead of a bar whose range is only that space", function()
 		local function yielding(h, yield)
 			local child = iup.fill{}
@@ -72,5 +91,20 @@ describe("imgui scrollbox", function()
 		Classes.get("flatscrollbox").place(box, st, L)
 		assert.are.equal("240", iup.GetAttribute(box, "XMAX"))
 		assert.are.equal(240, cs.w)
+	end)
+
+	it("keeps fitted content clear of an inset bar", function()
+		local child = iup.fill{}
+		local box = iup.flatscrollbox{child, FITCONTENT = "YES", FLATSCROLLBAR = "VERTICAL", SCROLLBARSIZE = "8", SB_INSET = "2"}
+		local st = Element.state(box); st.x, st.y, st.w, st.h = 0, 0, 100, 50
+		local cs = Element.state(child)
+		local L = { currentSize = function(_, cw, ch) return cw, ch end,
+			natural = function() return 40, 200 end, minContent = function(_, horizontal) return horizontal and 20 or 200 end,
+			place = function(_, x, y, w, h) cs.x, cs.y, cs.w, cs.h = x, y, w, h end,
+			charsize = function() return 8, 16 end,
+		}
+		Classes.get("flatscrollbox").natural(box, st, L)
+		Classes.get("flatscrollbox").place(box, st, L)
+		assert.are.equal(100 - 8 - 2 * 2, cs.w)   -- the bar starts at 90
 	end)
 end)

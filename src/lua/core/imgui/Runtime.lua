@@ -14,6 +14,7 @@ local Element = require("core.imgui.Element")
 local Color = require("core.imgui.Color")
 local Fonts = require("core.imgui.Fonts")
 local Draw = require("core.imgui.Draw")
+local Fit = require("core.imgui.DialogFit")
 
 local M = {}
 
@@ -42,6 +43,7 @@ local video_rects = {}
 local hovered, captured, focused = nil, nil, nil
 -- The overlay (menu, dropdown list) under the pointer: its glass rim lifts.
 local hover_overlay = nil
+local dialog_windows = false -- secondary dialogs get windows of their own (see ensure_window)
 local loop_level = 0
 local exit_levels = {}
 local need_frame = true
@@ -58,6 +60,7 @@ local closed = false
 -- popup must also end the main loop that starts after it.
 local quitting = false
 local log = nil
+local pressing = nil -- the element a mouse press is being delivered to
 
 M.globals = Element.globals
 M.TIP_DELAY = 0.5
@@ -392,8 +395,8 @@ local function hit(el, x, y)
 	-- a native control's children live in its client area: not under its own scroll bars
 	local in_client = true
 	if class.clipRect then
-		local cx, cy, cw, ch = class.clipRect(el, st)
-		in_client = x >= cx and y >= cy and x < cx + cw and y < cy + ch
+		local cx, cy, cw, ch = class.clipRect(el, st) -- nil: not clipped now
+		in_client = not cx or (x >= cx and y >= cy and x < cx + cw and y < cy + ch)
 	end
 	local kids = in_client and children_shown(el, st) or {}
 	for i = #kids, 1, -1 do
@@ -526,7 +529,14 @@ function M.setFocus(el)
 		deliver(el, { type = "focus" })
 		check_close(Element.call(el, "FOCUS_CB", 1))
 		local d = dialog_of(el)
-		if d then STATE[d].data.last_focus = el end
+		if d then
+			STATE[d].data.last_focus = el
+			-- focus reached a control a scrolled dialog may not show: the pressed one shows, but
+			-- one its callback chose may not
+			local under = pressing
+			while under and under ~= el do under = STATE[under] and STATE[under].parent end
+			STATE[d].data.reveal = not under and el or nil
+		end
 	end
 	need_frame = true
 	return old
@@ -792,6 +802,131 @@ local function resolve_xy(d, st, x, y, w, h)
 	return axis(x, w, ww, cx, true), axis(y, h, wh, cy, false)
 end
 
+-- Fitting a dialog to its content and its monitor (core.imgui.DialogFit) ------------------
+
+--- Where a secondary dialog may be, main-client coordinates: the work area of the monitor
+-- at (x, y) for one with a window of its own, the main window for one drawn inside it.
+local function work_area(st, x, y)
+	if dialog_windows and st.data.win ~= false then
+		local wx, wy, ww, wh = B.window("monitor", math.floor(x), math.floor(y))
+		if wx and ww > 0 and wh > 0 then return { wx, wy, ww, wh } end
+		return nil
+	end
+	local ms = main_dialog and STATE[main_dialog]
+	if ms and ms.data.shown and ms.w > 0 and ms.h > 0 then return { 0, 0, ms.w, ms.h } end
+	return nil
+end
+
+--- What the window adds around the client there: { left, top, right, bottom }.
+local function frame_of(d, st, x, y)
+	local dw, dh = require("core.imgui.widgets.dialog").decorSize(d)
+	local side, top = dw / 2, dh - dw / 2
+	if not (dialog_windows and st.data.win ~= false) then return { 0, top, 0, 0 } end
+	if st.data.win then
+		local l, t, r, b = B.window("popup_frame", st.data.win, math.floor(x), math.floor(y))
+		if l and t and r and b then return { l, t, r, b } end
+	end
+	local s = Fit.scale()
+	side, top = math.ceil(side * s), math.ceil(top * s)
+	return { side, top, side, side }
+end
+
+-- Which monitor a work area is: the same one whatever the main window's own position.
+local function monitor_key(work)
+	if not work then return nil end
+	local cx, cy = client_origin()
+	return table.concat({ work[1] + cx, work[2] + cy, work[3], work[4] }, ",")
+end
+
+--- The smallest size the user can drag the window to.
+local function update_minimum(d, st, frame)
+	local data = st.data
+	frame = frame or frame_of(d, st, (data.ox or 0) + st.w / 2, (data.oy or 0) + st.h / 2)
+	local mw, mh = Fit.minimum(d, data.need_w or 0, data.need_h or 0, data.work, frame)
+	-- never above its size now: the backend would grow a window the user is making smaller
+	mw = math.min(mw, st.w + frame[1] + frame[3])
+	mh = math.min(mh, st.h + frame[2] + frame[4])
+	if mw ~= data.min_w or mh ~= data.min_h then
+		data.min_w, data.min_h = mw, mh
+		if data.win then require("core.imgui.widgets.dialog").applyLimits(d) end
+	end
+end
+
+--- Size and place a dialog that asks for a client of (w, h): as large as its content needs,
+-- no larger than the monitor, inside the work area. `at(w, h, frame)` answers where a client
+-- of that size goes; `free_h` lets the height follow the content.
+local function fit_dialog(d, st, w, h, ratio, at, free_h)
+	local data = st.data
+	local was = in_layout
+	in_layout = true -- callbacks of the content must not start a layout of their own
+	local ok, err = xpcall(function()
+		w, h = Fit.preferred(d, st, w, h, ratio)
+		local ms = main_dialog and STATE[main_dialog]
+		local frame = frame_of(d, st, ms and ms.w / 2 or 0, ms and ms.h / 2 or 0)
+		local x, y = at(w, h, frame)
+		local work = work_area(st, x + w / 2, y + h / 2)
+		frame = frame_of(d, st, x + w / 2, y + h / 2)
+		local fw, fh = frame[1] + frame[3], frame[2] + frame[4]
+		local maxw, maxh = parse_size(Element.own(d, "MAXSIZE"))
+		if maxw and maxw > 0 then w = math.min(w, math.max(1, maxw - fw)) end
+		if work then w = math.min(w, math.max(1, work[3] - fw)) end
+		if Fit.wraps(d) then
+			Layout.run(d, w, h) -- a wrapping label's height is known once it has its width
+			local _, nh = Fit.need(d, st)
+			if free_h then _, nh = Fit.natural(d, st) end
+			h = math.max(h, nh)
+		end
+		if maxh and maxh > 0 then h = math.min(h, math.max(1, maxh - fh)) end
+		data.need_w, data.need_h = Fit.need(d, st)
+		data.work, data.monitor = work, monitor_key(work)
+		local mw, mh = Fit.minimum(d, data.need_w, data.need_h, work, frame)
+		w, h = math.max(w, mw - fw), math.max(h, mh - fh)
+		if work then
+			h = math.min(h, math.max(1, work[4] - fh))
+			-- the scroll bar it needs goes beside the content, not over its width
+			if h < data.need_h then w = math.max(w, data.need_w + Fit.BAR) end
+			if maxw and maxw > 0 then w = math.min(w, math.max(1, maxw - fw)) end
+			w = math.min(w, math.max(1, work[3] - fw))
+			x, y = at(w, h, frame)
+			x, y, w, h = Fit.constrain(work, frame, x, y, w, h)
+		else
+			x, y = at(w, h, frame)
+		end
+		data.ox, data.oy, st.w, st.h = x, y, w, h
+		data.need_at = w
+		update_minimum(d, st, frame)
+	end, debug.traceback)
+	in_layout = was
+	if not ok then warn(err) end
+	data.layout_dirty = true
+	need_frame = true
+end
+
+--- A dialog's size is worked out again before its next layout (its RASTERSIZE or MINSIZE
+-- was set while it shows).
+function M.refitDialog(d)
+	local st = STATE[d]
+	if not st or not st.data.fit then return end
+	st.data.refit = true
+	need_frame = true
+end
+
+--- Did the content outgrow the dialog at the width it has (an error line appeared, the text
+-- got larger)? A dialog its user made narrower scrolls instead.
+local function outgrown(d, st)
+	local data = st.data
+	if not data.fit or in_layout then return false end
+	local nw, nh = Fit.need(d, st)
+	local ow, oh, at = data.need_w, data.need_h, data.need_at
+	data.need_w, data.need_h, data.need_at = nw, nh, st.w
+	if ow and at == st.w and not data.zoomed and (nw > ow or nh > oh) and (nw > st.w or nh > st.h) then
+		data.refit = true
+		return true
+	end
+	if nw ~= ow or nh ~= oh then update_minimum(d, st) end
+	return false
+end
+
 local function raise(d)
 	for i = #dialogs, 1, -1 do if dialogs[i] == d then table.remove(dialogs, i) end end
 	dialogs[#dialogs + 1] = d
@@ -830,6 +965,28 @@ function M.show(d, x, y)
 			if B.window then B.window("show") end
 		end
 		st.x, st.y = 0, 0
+	elseif Fit.managed(d) then
+		if not Layout then Layout = require("core.imgui.Layout") end
+		local data = st.data
+		data.fit = true
+		local function at(w, h, frame)
+			if not (first_show or x) or (x == nil and data.ox) then return data.ox or 0, data.oy or 0 end
+			-- iDialogAdjustPos places the window; the client sits inside its frame
+			local wx, wy = resolve_xy(d, st, x, y, w + frame[1] + frame[3], h + frame[2] + frame[4])
+			return wx + frame[1], wy + frame[2]
+		end
+		if first_show then
+			local w, h, ratio = st.w, st.h, nil
+			local _, uh = Layout.userSize(d, st)
+			-- the size the user gave it holds when it shows again
+			if not data.user_sized then
+				w, h = panel_client_size(d, st)
+				if st.attrs.RASTERSIZE or st.attrs.USERSIZE then ratio = Fit.scale() end
+			end
+			fit_dialog(d, st, w, h, ratio, at, uh <= 0 and not data.user_sized)
+		elseif x then
+			fit_dialog(d, st, st.w, st.h, nil, at)
+		end
 	else
 		local w, h = panel_client_size(d, st)
 		st.w, st.h = w, h
@@ -929,6 +1086,8 @@ function M.layoutNow(el)
 	if not Layout then Layout = require("core.imgui.Layout") end
 	local w, h
 	if d == main_dialog and st.data.shown then
+		w, h = st.w, st.h
+	elseif st.data.fit and st.data.shown then
 		w, h = st.w, st.h
 	elseif main_dialog and d ~= main_dialog and Element.own(d, "RASTERSIZE") and not st.data.user_sized then
 		w, h = panel_client_size(d, st)
@@ -1231,7 +1390,6 @@ end
 -- there (iupwin_dialog.c styles: caption, MENUBOX/MINBOX/MAXBOX, RESIZE, BORDER, TOOLBOX),
 -- so Windows draws the frame and caption as under IUP, and reports input in the main
 -- window's coordinates, so routing does not change.
-local dialog_windows = false
 local pending_closes = {}
 
 local function ensure_window(d, st)
@@ -1281,6 +1439,41 @@ function M.dialogHwnd(d)
 	return B.window("popup_hwnd", st.data.win)
 end
 
+-- A dialog dragged onto another monitor is fitted to it once it has stayed put this long (s)
+-- and the mouse has let it go; on the monitor it is on, it stays wherever the user puts it.
+local SETTLE = 0.25
+
+--- Fit a shown dialog again when something asked for it, before it is laid out.
+local function keep_fit(d, st)
+	local data = st.data
+	if not data.fit then return end
+	ensure_window(d, st)
+	if data.fit_win ~= data.win then -- its window was just made: its frame is known now
+		data.fit_win = data.win
+		data.refit = true
+	end
+	if data.settle_at then
+		if data.sizing then data.settle_at = M.now() + SETTLE end
+		if M.now() >= data.settle_at then
+			data.settle_at = nil
+			local work = work_area(st, (data.ox or 0) + st.w / 2, (data.oy or 0) + st.h / 2)
+			if work and monitor_key(work) ~= data.monitor then data.refit = true end
+		else
+			M.wakeAt(data.settle_at)
+		end
+	end
+	-- a panel drawn in the main window has that window for its monitor, and it can shrink
+	if not (dialog_windows and data.win) and data.work then
+		local work = work_area(st, 0, 0)
+		if work and (work[3] ~= data.work[3] or work[4] ~= data.work[4]) then data.refit = true end
+	end
+	if data.refit and not data.zoomed then
+		local ratio = data.refit_ratio
+		data.refit, data.refit_ratio = nil, nil
+		fit_dialog(d, st, st.w, st.h, ratio, function() return data.ox or 0, data.oy or 0 end)
+	end
+end
+
 --- Where the user moved or sized a dialog window, and whether its close button was used.
 local function sync_windows()
 	if not dialog_windows then return end
@@ -1288,20 +1481,28 @@ local function sync_windows()
 	for _, d in ipairs(dialogs) do
 		local st = STATE[d]
 		if st and d ~= main_dialog and st.data.win and st.data.win_shown then
-			local x, y, w, h, close, minimized, active = B.window("popup_state", st.data.win)
+			local x, y, w, h, close, minimized, active, sizing, zoomed = B.window("popup_state", st.data.win)
+			st.data.sizing, st.data.zoomed = sizing, zoomed
 			-- the window includes a glass dialog's shadow clearance; the dialog is inside it
 			local c = st.data.clear or 0
 			if x and c > 0 then x, y, w, h = x + c, y + c, w - 2 * c, h - 2 * c end
 			if active then M.activateDialog(d) end
-			if x and not minimized then
+			-- Still where the last frame put it: what differs now is what code asked for since
+			-- (RASTERSIZE set while it shows), which the next placement applies.
+			local known = st.data.known
+			local untouched = known and x == known[1] and y == known[2] and w == known[3] and h == known[4]
+			if x and not minimized and not untouched then
 				if x ~= st.data.ox or y ~= st.data.oy then
 					st.data.ox, st.data.oy = x, y
+					st.data.settle_at = M.now() + SETTLE
 					check_close(Element.call(d, "MOVE_CB", x, y))
 				end
 				if w > 0 and h > 0 and (w ~= st.w or h ~= st.h) then
 					st.w, st.h = w, h
 					st.data.user_sized = true
 					st.data.layout_dirty = true
+					-- a wider window's middle can be on the next monitor without its corner moving
+					st.data.settle_at = M.now() + SETTLE
 				end
 			end
 			if close then pending_closes[#pending_closes + 1] = d end
@@ -1513,6 +1714,7 @@ local function route(input)
 		local lx, ly = local_xy(recv, mx, my)
 		for b = 1, 3 do
 			if input.pressed[b] > 0 then
+				pressing = recv
 				M.activateDialog(dialog_of(recv))
 				if target_dialog and target_dialog ~= main_dialog then raise(target_dialog) end
 				if b == 1 and recv ~= focused and focusable(recv) then M.setFocus(recv) end
@@ -1520,6 +1722,7 @@ local function route(input)
 				local dbl = input.double[b] > 0
 				deliver(recv, { type = "press", button = b, x = lx, y = ly, double = dbl,
 					status = status_for(input, { double = dbl }), mods = input.mods })
+				pressing = nil
 			end
 		end
 		if moved then
@@ -1683,7 +1886,9 @@ local function paint(el, d)
 		elseif g == "card" then
 			d.glass_under = nil -- an opaque sheet: its children paint as usual
 		end
-		if class.clipRect then d:clip_push(class.clipRect(el, st))
+		local clip_x, clip_y, clip_w, clip_h
+		if class.clipRect then clip_x, clip_y, clip_w, clip_h = class.clipRect(el, st) end
+		if clip_x then d:clip_push(clip_x, clip_y, clip_w, clip_h)
 		elseif class.clip then d:clip_push(st.x, st.y, st.w, st.h) end
 		-- live glass (the Media transport) shows the nearest artwork drawn on it, extended
 		-- under it: the first poster its children draw, kept for the next frame
@@ -1713,7 +1918,7 @@ local function paint(el, d)
 			end
 			d.glass_art = saved_art
 		end
-		if class.clip or class.clipRect then d:clip_pop() end
+		if class.clip or clip_x then d:clip_pop() end
 		d.glass_under, d.in_floating, d.in_card = saved_under, saved_floating, saved_card
 	end
 	if not culled and class.drawAfter then
@@ -1897,14 +2102,18 @@ function M.frame()
 	local input = B.frame_begin()
 	local dpi = tonumber(input.scale) and input.scale > 0 and math.floor(96 * input.scale + 0.5)
 	if dpi and dpi ~= Fonts.dpi then
+		local ratio = dpi / (Fonts.dpi or 96)
 		Fonts.dpi = dpi; Fonts.reset()
 		for _,d in ipairs(dialogs) do
 			local st = STATE[d]
 			if st then st.data.layout_dirty = true; stamp(d) end
+			-- its text grew or shrank with the display scale
+			if st and st.data.fit then st.data.refit, st.data.refit_ratio = true, ratio end
 		end
 	end
 	frame_no = frame_no + 1
 	frame_input = input
+	pressing = nil -- a press that opened a modal dialog is still being delivered below this frame
 	need_frame = false
 	animating = false
 	cursor_override = nil
@@ -1955,7 +2164,20 @@ function M.frame()
 				end
 				dc.cover_off = off
 			else
+				keep_fit(d, st)
 				layout_dialog(d, st.w, st.h)
+				if outgrown(d, st) then
+					keep_fit(d, st)
+					layout_dialog(d, st.w, st.h)
+				end
+				if st.data.reveal then
+					local el = st.data.reveal
+					st.data.reveal = nil
+					if el == focused then
+						Fit.reveal(d, el)
+						layout_dialog(d, st.w, st.h)
+					end
+				end
 				if st.data.modal then
 					-- the page under a modal dialog dims, as Lunar's scrim did
 					local scrim = globals.LUNAR_SCRIMCOLOR or "0 0 0 90"
@@ -1977,6 +2199,9 @@ function M.frame()
 					B.window("popup_place", st.data.win, ox - c, oy - c, st.w + 2 * c, st.h + 2 * c, true,
 						st.data.modal and true or false, Element.getAttribute(d, "TITLE") or "")
 					st.data.win_shown = true
+					local known = st.data.known or {}
+					known[1], known[2], known[3], known[4] = ox, oy, st.w, st.h
+					st.data.known = known
 					dc:surface(st.data.win, ox - c, oy - c, st.w + 2 * c, st.h + 2 * c)
 					dc:offset_push(ox, oy)
 					dc:clip_push(-c, -c, st.w + 2 * c, st.h + 2 * c)

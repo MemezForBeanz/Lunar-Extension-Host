@@ -27,6 +27,23 @@ local function sentinel()
 	return setmetatable({}, { __index = function(_, k) return "<" .. k .. ">" end })
 end
 
+describe("switching themes on the ImGui host", function()
+	local manager
+	before_each(function() manager = setmetatable({ _iup = { _IMGUI = true } }, { __index = require("core.classes.ThemeManager") }) end)
+
+	it("clears the gradient of a frame whose new theme fills it flat", function()
+		assert.equal("", manager:_attrsFromRule("flatframe", { bg = "1 2 3" }).GRADIENTCOLOR)
+		assert.equal("4 5 6", manager:_attrsFromRule("flatframe", { bg = "1 2 3", gradcolor = "4 5 6" }).GRADIENTCOLOR)
+	end)
+
+	it("clears the field edge and sizes only some themes set", function()
+		local carbon = manager:_attrsFromRule("dropbutton", { bg = "1 2 3", borderstyle = "BOTTOM", controlheight = 40, carbonstyle = true })
+		assert.same({ "BOTTOM", "40", "YES" }, { carbon.BORDERSTYLE, carbon.CONTROLHEIGHT, carbon.CARBONSTYLE })
+		local plain = manager:_attrsFromRule("dropbutton", { bg = "1 2 3" })
+		assert.same({ "", "", "" }, { plain.BORDERSTYLE, plain.CONTROLHEIGHT, plain.CARBONSTYLE })
+	end)
+end)
+
 describe("gradient and rounded-corner attribute wiring", function()
 
 	describe("One Dark Pro / fluent_rules (gradient opt-in)", function()

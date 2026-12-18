@@ -23,7 +23,10 @@ describe("organization packs on the ImGui host", function()
 				pending("set LUNAR_ORGPACKS_DIR to run org-pack UI smoke tests")
 				return
 			end
-			local count, clicked, warnings, routes, _, report = Harness.run(dir .. "/init.lua", dir)
+			local opts = rel == "orga/extensions/scantool" and {
+				exercise_routes = { "lunar://plugin/scantool/scan", "lunar://plugin/scantool/releases" },
+			} or nil
+			local count, clicked, warnings, routes, _, report = Harness.run(dir .. "/init.lua", dir, opts)
 			assert.are.equal(case[2], count)
 			assert.is_true(report.pages >= case[3])
 			assert.is_true(clicked >= case[4])

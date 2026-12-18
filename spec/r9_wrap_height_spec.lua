@@ -42,6 +42,17 @@ describe("wrapped label height for width", function()
 		assert.equal(st.y + st.h, Element.state(after).y)
 	end)
 
+	it("wraps beside a status icon in the width the icon leaves", function()
+		local image = iup.imagergba{ width = 16, height = 16, pixels = string.rep("\255", 16 * 16 * 4) }
+		iup.SetHandle("wrap_spec_image", image)
+		local label, after, box = fixture({ IMAGE = "wrap_spec_image", SPACING = "8" })
+		Layout.run(box, 120, 600)
+		local st = Element.state(label)
+		local lines = #require("core.imgui.Draw").wrap(Fonts.forElement(label), TEXT, 120 - 24)
+		assert.equal(lines * line_height(label), st.h)
+		assert.equal(st.y + st.h, Element.state(after).y)
+	end)
+
 	it("shrinks again when the width grows", function()
 		local label, _, box = fixture()
 		Layout.run(box, 120, 600)

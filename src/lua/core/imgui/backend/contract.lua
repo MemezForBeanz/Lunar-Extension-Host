@@ -83,7 +83,11 @@ M.WINDOW_OPTIONAL = {
 	"fullscreen", "caption", "custom_frame", "icon", "hwnd", "window_size",
 	"tray", "traytip", "tray_image", "tray_balloon", "tray_balloon_title",
 	"videohost_create", "videohost", "videohost_frame", "videohost_destroy",
-	"popup_open", "popup_place", "popup_state", "popup_focus", "popup_hwnd", "popup_close",
+	"popup_open", "popup_place", "popup_focus", "popup_hwnd", "popup_close",
+	"popup_state",    -- (id) -> x, y, w, h, close asked, minimized, active, the user is moving
+	                  --    or sizing it, maximized (the last two nil when unknown)
+	"popup_frame",    -- (id, x, y) -> what its frame adds left, top, right, bottom of the
+	                  --    client on the monitor at (x, y)
 	-- overlay windows (M.FLAGS.overlay_windows); coordinates are the main window's client
 	"overlay_open",   -- ({ owner = surface id, passthrough = takes no mouse, under = a dialog
 	                  --    window it stacks directly below, optional }) -> id | nil

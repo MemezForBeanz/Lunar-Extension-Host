@@ -16,6 +16,19 @@ describe("imgui flatlabel", function()
 		assert.is_true(w >= 4)
 		assert.is_true(h >= 13 + 2)
 	end)
+	it("draws itself as a badge, sized to its word and its outline", function()
+		local label = iup.flatlabel{ TITLE = "Hub", BADGE = "YES", FGCOLOR = "1 2 3" }
+		local plain = iup.flatlabel{ TITLE = "Hub" }
+		local s, c = Element.state(label), Classes.get("flatlabel")
+		local w, h = c.natural(label, s, {})
+		assert.is_true(w > (c.natural(plain, Element.state(plain), {})))
+		s.x, s.y, s.w, s.h = 0, 0, w, h
+		local box, word
+		c.draw(label, s, setmetatable({ rect = function(_, _, _, bw, bh) box = { bw, bh } end,
+			text = function(_, t) word = t end }, { __index = function() return function() end end }))
+		assert.same({ w, h }, box)
+		assert.equals("Hub", word)
+	end)
 	it("handles hover callbacks without making labels focusable", function()
 		local entered = 0
 		local label = iup.flatlabel{ flat_enterwindow_cb = function() entered = entered + 1 end }

@@ -100,7 +100,8 @@ function AddressDialog.show(opts)
 		-- carry the app icon in their title bar and Alt-Tab entry too.
 		ICON = "IUP",
 		DIALOGFRAME = "YES",
-		RESIZE = "NO",
+		-- a long address is easier to read in a wider window
+		RESIZE = "YES", MINBOX = "NO", MAXBOX = "NO",
 		PARENTDIALOG = opts.parent,
 		-- DEFAULTENTER/DEFAULTESC are deliberately NOT set.
 		--

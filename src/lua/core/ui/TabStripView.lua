@@ -46,6 +46,9 @@ function View:select(pos)
 	if not iup._IMGUI and root.tabchange_cb then root.tabchange_cb(root, iup.GetChild(root, pos), old) end
 end
 
+--- The theme's colour of a selected tab, whether or not one is selected here.
+function View:selectedColor() return self._selected end
+
 function View:themeChanged() self._away = nil end
 
 function View:sync(pages)

@@ -2,7 +2,11 @@
 -- The C controls draw visible rows only. A virtual provider is called as
 -- value(row_number, field_name), where field_name is TITLE, SECONDARY, IMAGE,
 -- COLUMN1..6, ACTIONTEXT or PROGRESS (0 to 100, a line along the bottom of the row).
+-- A row of `rows` can also have `badges`, a list of short words drawn in an outline before
+-- its second line; `RowList.BADGES` says whether the host has them.
 -- Row numbers are 1 based; VALUEPOS is 0 based.
+--
+-- `whole_rows` leaves out the row a longer list would cut at the bottom of its pane.
 --
 -- `row_height` is free, 20 to 400; from 44 up a row has a second line. `image_size` is "16"
 -- or "WxH". `bits(row, w, h)` gives art rows raw pixels instead of a named image, as in
@@ -15,16 +19,40 @@
 -- rows there. Columns draw right to left from the last one with a width.
 -- @module core.ui.RowList
 local raw = require("iupraw")
-local M = {}
+--- Rows can carry `badges`. An extension checks it to say the same in words on an older host.
+-- BADGE_FILL: a badge word given as "*Word" is drawn filled (`core.imgui.widgets.badge`)
+-- COLUMN_SPANS: rows may carry `column1_spans`..`column6_spans` arrays of `{ text, role }`
+-- COLUMN_SLOTS: a column of several spans gives each a fixed slot, an empty one included
+local M = { BADGES = true, BADGE_FILL = true, COLUMN_SPANS = true, COLUMN_SLOTS = true }
 
 local fields = { TITLE = "title", SECONDARY = "secondary", IMAGE = "image",
     COLUMN1 = "column1", COLUMN2 = "column2", COLUMN3 = "column3",
     COLUMN4 = "column4", COLUMN5 = "column5", COLUMN6 = "column6",
     ACTIONTEXT = "action", PROGRESS = "progress" }
 
+local span_fields = {
+    COLUMN1SPANS = "column1_spans", COLUMN2SPANS = "column2_spans", COLUMN3SPANS = "column3_spans",
+    COLUMN4SPANS = "column4_spans", COLUMN5SPANS = "column5_spans", COLUMN6SPANS = "column6_spans",
+}
+
+local function encode_spans(spans)
+    if type(spans) ~= "table" or #spans == 0 then return nil end
+    -- an empty span keeps its place (the column's fixed slots line its letters up down the
+    -- list); a column with no text at all has no spans
+    local out, any = {}, false
+    for _, span in ipairs(spans) do
+        if type(span) == "table" and span.text then
+            local text = tostring(span.text)
+            out[#out + 1] = tostring(span.role or "muted") .. ":" .. text
+            if text ~= "" then any = true end
+        end
+    end
+    return any and table.concat(out, "|") or nil
+end
+
 --- Create a row canvas.
 -- @tparam userdata iup
--- @tparam[opt] table opts `rows` or `value` and `count`, `row_height`, `image_size`, `bits`,
+-- @tparam[opt] table opts `rows` or `value` and `count`, `row_height`, `whole_rows`, `image_size`, `bits`,
 -- `header`, `empty_title`, `empty_hint`, `column_widths`, `column_align` (`{ [3] = "LEFT" }` for
 -- text columns; numbers stay right aligned), `role`, and the `on_*` callbacks
 -- @treturn table `widget`, `setRows`, `setProvider`, `setEmpty`, `select`, `selected`, `setSort`
@@ -36,6 +64,7 @@ function M.new(iup, opts)
     iup.SetAttribute(widget, "ROWHEIGHT", tostring(opts.row_height or 32))
     if opts.image_size then iup.SetAttribute(widget, "IMAGESIZE", tostring(opts.image_size)) end
     iup.SetAttribute(widget, "FLATSCROLLBAR", "VERTICAL")
+    if opts.whole_rows then iup.SetAttribute(widget, "WHOLEROWS", "YES") end
     iup.SetAttribute(widget, "EMPTYTITLE", opts.empty_title or "Nothing here yet")
     iup.SetAttribute(widget, "EMPTYHINT", opts.empty_hint or "")
     for i, align in pairs(opts.column_align or {}) do
@@ -61,6 +90,13 @@ function M.new(iup, opts)
         iup.SetAttribute(widget, "HEADER", "YES")
     end
     local rows = opts.rows or {}
+    -- only a list that has badges is asked for them: a `value` provider knows the other fields
+    local function set_badges()
+        local any = false
+        for _, row in ipairs(rows) do any = any or row.badges ~= nil end
+        iup.SetAttribute(widget, "BADGES", any and "YES" or "NO")
+    end
+    set_badges()
     local value = opts.value
     local state_icons, state_images = {}, {}
     raw_api.bindrows(widget, {
@@ -68,6 +104,9 @@ function M.new(iup, opts)
             if field == "IMAGE" and state_images[pos] then return state_images[pos] end
             if value then return value(pos, field) end
             local row = rows[pos]
+            if field == "BADGES" then return row and row.badges and table.concat(row.badges, "|") or nil end
+            local span_key = span_fields[field]
+            if span_key then return row and encode_spans(row[span_key]) or nil end
             return row and row[fields[field]] or nil
         end,
         action = opts.on_select,
@@ -140,6 +179,7 @@ function M.new(iup, opts)
         else self:destroyStateIcons() end
         rows = next_rows or {}
         value = nil
+        set_badges()
         iup.SetAttribute(widget, "COUNT", tostring(#rows))
         iup.Update(widget)
     end
@@ -147,6 +187,7 @@ function M.new(iup, opts)
         self:destroyStateIcons()
         value = fn
         rows = {}
+        set_badges()
         iup.SetAttribute(widget, "COUNT", tostring(count or 0))
         iup.Update(widget)
     end
