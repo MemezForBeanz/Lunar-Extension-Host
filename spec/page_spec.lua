@@ -77,7 +77,7 @@ describe("declarative tool page", function()
     end)
     it("stages an operation without showing results from the previous run", function()
         iup.Append = function(parent, child) table.insert(parent, child) end
-        local page = Kit.page(iup, {title="Scan Chain", main=iup.vbox{ iup.flatlabel{TITLE="Previous successful result"} }, primary={title="Parse"}})
+        local page = Kit.page(iup, {title="Sample Tool", main=iup.vbox{ iup.flatlabel{TITLE="Previous successful result"} }, primary={title="Parse"}})
         local fixtures = dofile("scripts/ui_fixtures.lua")
         fixtures.tool_state(page, "working")
         assert.equals("YES", page.main.FLOATING)

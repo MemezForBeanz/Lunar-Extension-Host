@@ -48,6 +48,6 @@ scripts/benchmark-ui.ps1 -Runs 3 -Renderer auto -Uncapped -OutputDir build/ui-be
 scripts/benchmark-ui.ps1 -Runs 1 -Renderer auto -Uncapped -Profile -OutputDir build/ui-benchmark-profile
 ```
 
-All packs: scantool, buildqueue, orgb-theme, devicetool, logparser, lsp-c, lsp-lua, orga-theme, scanchainparser, timeclock.
+All packs: scan-tool, build-tool, org-a-theme, device-tool, log-tool, lsp-c, lsp-lua, org-b-theme, hardware-tool, clock-tool.
 Project/media extensions are not enabled; they are not org-pack extensions. Core runs disable every extension and org-profile selection.
 Raw results retain every timing sample. `runs.csv` contains per-run means; `pages.csv` contains per-page mean, median, p95 and CPU time.

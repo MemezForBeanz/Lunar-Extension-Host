@@ -270,15 +270,15 @@ and its result from how the job ended, so all it may need is a better title:
 ```lua
 ctx:startJob({
     argv = { engine, "run" },
-    activity = { title = "Scan 675.30", cancel = true },
+    activity = { title = "Scan 1.0", cancel = true },
 }, M)
 ```
 
 Anything else opens an entry itself and drives it through the handle:
 
 ```lua
-local work = ctx:activity({ title = "Build Queue", cancel = stop }, M)
-work:progress(3, 12, "Building RomBuilder")
+local work = ctx:activity({ title = "Build Tool", cancel = stop }, M)
+work:progress(3, 12, "Building component 3")
 work:finish(true, "12 of 12 passed")      -- false for a failure, "cancelled" for a stop
 ```
 

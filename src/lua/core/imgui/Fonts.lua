@@ -90,8 +90,8 @@ local function touch_measure(entry)
 end
 
 -- iFontFindStyleName's table: a trailing word that starts one of these names is a style
--- word, and it leaves the face name even when it sits before the comma ("OrgB Graphik
--- Medium, 10" is the face "OrgB Graphik"; IUP then asks GDI for that name).
+-- word, and it leaves the face name even when it sits before the comma ("Example Graphik
+-- Medium, 10" is the face "Example Graphik"; IUP then asks GDI for that name).
 local STYLE_NAMES = {
 	{ "Normal" }, { "Oblique", "italic" }, { "Italic", "italic" }, { "Small-Caps" }, { "Ultra-Light" },
 	{ "Light" }, { "Medium" }, { "Semi-Bold", "bold" }, { "Bold", "bold" }, { "Ultra-Bold", "bold" },
@@ -141,7 +141,7 @@ function M.parse(s)
 	-- iupFontParsePango: words are separated by spaces and commas, read from the end.
 	if s:sub(1, 1) == "-" then return out end
 	-- The family as written, before IUP strips style words from it: the file to draw with
-	-- is looked up by this first ("OrgB Graphik Medium" names a real face).
+	-- is looked up by this first ("Example Graphik Medium" names a real face).
 	local written = s:match("^%s*([^,]-)%s*,")
 	if written and written ~= "" then out.written = written end
 	local last = #s
@@ -199,7 +199,7 @@ function M.register(path)
 		registered[face][key] = registered[face][key] or path
 	end
 	add(family, style_key(bold, italic))
-	-- "OrgB Graphik Medium": the full name works as a face of its own, regular style
+	-- "Example Graphik Medium": the full name works as a face of its own, regular style
 	add(names[4], "regular")
 	if names[1] and names[1] ~= family then add(names[1], style_key(bold, italic)) end
 	invalidate_fonts()

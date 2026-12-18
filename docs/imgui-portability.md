@@ -149,8 +149,8 @@ Two modes, the same core:
 - Emscripten build: Lua 5.4, the core and extensions bundled into the module, SDL3's
   Emscripten port with **WebGL 2**, and an IndexedDB-backed file system for settings and data.
 - **Capabilities**: a browser has no processes or raw sockets, so the host reports
-  `process` and `network.raw` as unavailable. Extensions that need them (build queue, LSP,
-  Device Tool, scan chain) either say so, or run against a **Lunar server** over a
+  `process` and `network.raw` as unavailable. Extensions that need them (build tools, LSP,
+  device tools, hardware tools) either say so, or run against a **Lunar server** over a
   WebSocket: the headless `LunarCLI` already serves extensions (the media server does this
   today), so the browser UI becomes a remote front end for tools that must run on a machine.
 - HTTP from extensions goes through `fetch` (subject to CORS) or through that server.

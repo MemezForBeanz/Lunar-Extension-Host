@@ -8,7 +8,7 @@ is in [imgui-patch-audit.md](imgui-patch-audit.md); the layout parity record is 
 [imgui-layout-audit.md](imgui-layout-audit.md).
 
 **Outcome in one paragraph.** Every line of Lua that builds Lunar's UI, the host's, the
-bundled extensions' (LSP, Lunar Media, Media server) and the org packs' (OrgB, OrgA),
+bundled extensions' (LSP, Lunar Media, Media server) and the org packs' (Organization A, Organization B),
 runs unchanged. The `iup` table is an emulator (`src/lua/core/imgui`, about 16,000 lines)
 that keeps IUP's retained tree, attribute rules and layout, and paints it every frame
 with Dear ImGui draw lists. IUP's own C is the specification: each flat control is a
@@ -259,7 +259,7 @@ What happens on the ImGui host:
 
 - **`flatlist` is now a line-by-line port of `iup_flatlist.c`** (with patches 0003, 0005,
   0006). The previous module stored items as element attributes, so `REMOVEITEM=ALL` did
-  nothing (the Build Queue showed stale rows after a refill), `IMAGEn`, `ITEMFONTn` and
+  nothing (the Build tool showed stale rows after a refill), `IMAGEn`, `ITEMFONTn` and
   `ITEMTIPn` were ignored (no status icons in the queue), rows were 4 px short (no focus
   room) and there was no `WS_BORDER` frame or native scroll bar. Items now live in an
   item array behind the id attributes; `iFlatListUpdateScrollBar`, the redraw, selection
@@ -301,10 +301,10 @@ rendered word wrap. Org packs: branch `imgui-port-5` in `lunar-orgpacks`.
 | The modal scrim covers native video: click-through overlay windows over each video rectangle, stacked under the modal's window | `Runtime.lua`, `OverlayWindows.lua`, `lunarimgui.cpp`, `spec/imgui_scrim_video_spec.lua` |
 | Activity panel and command palette no longer depend on construction order for their title band (both builds 420x169) | `ActivityPanel.lua`, `CommandPalette.lua` |
 | Release 1.6.2 media flows driven on the emulator: player (play, seek, volume), show grouping into episodes, a discovered download reaching the queue | `spec/imgui_media_flows_spec.lua`, harness `exercise` hook |
-| Every org pack extension exercised on the emulator with all launchers stubbed | `orgb/spec/imgui_{devicetool,logparser,scanchainparser}_spec.lua`, `orga/spec/imgui_{scantool,timeclock}_spec.lua` |
+| Every org pack extension exercised on the emulator with all launchers stubbed | `org-a/spec/imgui_{device,log,hardware}_spec.lua`, `org-b/spec/imgui_{scan,clock}_spec.lua` |
 
-Results: Lunar specs 2272 passing with `LUNAR_MEDIA_DEMO=1` (0 failures); OrgB 118 and
-OrgA 89 passing. Page captures of both exes with the same Lua and packs (1400x900,
+Results: Lunar specs 2272 passing with `LUNAR_MEDIA_DEMO=1` (0 failures); Organization A 118 and
+Organization B 89 passing. Page captures of both exes with the same Lua and packs (1400x900,
 Lunar Dark): every page within 0.8-4.4 % differing pixels, glyph rasterization being most
 of it; the Activity panel went from a size mismatch to 1.3 %.
 
@@ -322,12 +322,12 @@ between the two runs.
 | Check | Result |
 |---|---|
 | Lunar specs (`scripts/test.ps1`, headless backend, `LUNAR_ORGPACKS_DIR` and `LUNAR_MEDIA_DEMO=1` set) | 2136 passing, 0 failures (3 pending: TLS tooling, native layout DLL) |
-| OrgB org pack specs (`orgb/scripts/test.ps1`) | 115 passing, including the new `imgui_queuepanel_spec.lua` (the real Build Queue panel on the emulator) |
-| OrgA org pack specs | 87 passing |
+| Organization A org pack specs (`org-a/scripts/test.ps1`) | 115 passing, including the new `imgui_queuepanel_spec.lua` (the real Build tool panel on the emulator) |
+| Organization B org pack specs | 87 passing |
 | Org-pack branch | `imgui-immediate-mode-migration` in `lunar-orgpacks`; no pack code changes needed |
 | Page captures, IUP vs ImGui (`scripts/ui_capture.lua` on both exes, same Lua and packs, private desktop) | per-page pixel differences in the table below |
 | List metrics probe (`LINEY`, `NATURALSIZE` for four fonts) | identical on both builds |
-| Layout probe (`ui_probe.lua`, same Lua on both exes) | Build Queue: 0 differing rectangles; Media: 3 (1-4 px, the inner tab strip's page offset) |
+| Layout probe (`ui_probe.lua`, same Lua on both exes) | Build tool: 0 differing rectangles; Media: 3 (1-4 px, the inner tab strip's page offset) |
 | Click probe on the five Media pages | 0 warnings on either build; the only differences are clicks the IUP probe cannot see (the raw media grid's C callbacks) |
 
 Pixel differences per page (channel difference above 24, 1400x900 for the org packs,
@@ -335,9 +335,9 @@ Pixel differences per page (channel difference above 24, 1400x900 for the org pa
 
 | Page | before this branch | now |
 |---|---|---|
-| Build Queue with data | 4.7 % (stale rows, no status icons) | 1.8 % |
-| Other OrgB / OrgA tool pages, empty | 0.4-1.6 % | 0.3-1.1 % |
-| Same pages with data | 2.2-3.7 % | 2.1-3.3 % (Device: the IUP capture paints its Scintilla pane blank) |
+| Build tool with data | 4.7 % (stale rows, no status icons) | 1.8 % |
+| Other Organization A / Organization B tool pages, empty | 0.4-1.6 % | 0.3-1.1 % |
+| Same pages with data | 2.2-3.7 % | 2.1-3.3 % (Device tool: the IUP capture paints its Scintilla pane blank) |
 | Lunar Media library views | 7.0-9.6 % | 3.0-5.1 % |
 | Lunar Media now playing | 3.0 % | 1.4 % |
 | Media server, Metadata, Sources | 3.3-7.1 % | 2.4-4.5 % |

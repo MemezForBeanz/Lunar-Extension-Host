@@ -336,6 +336,7 @@ end
 -- NetGetJoinInformation confirms a domain join. Local LSA policy gives its
 -- cached DNS name offline, including when the computer's DNS suffix differs.
 -- @treturn string|nil
+-- @treturn string|nil The domain's security identifier (SID), as raw bytes.
 function M.joined_domain()
 	local netapi = ffi and lib("netapi32")
 	local a = advapi()
@@ -347,13 +348,14 @@ function M.joined_domain()
 		"long LsaQueryInformationPolicy(void*, int, void**);",
 		"long LsaFreeMemory(void*);",
 		"long LsaClose(void*);",
+		"unsigned long GetLengthSid(void*);",
 		[[typedef struct { unsigned long length; void* root; void* name; unsigned long attributes;
 			void* descriptor; void* qos; } LUNAR_LSA_OBJECT_ATTRIBUTES;]],
 		"typedef struct { unsigned short length, max_length; wchar_t* buffer; } LUNAR_LSA_STRING;",
 		[[typedef struct { LUNAR_LSA_STRING name, dns_domain, dns_forest;
 			LUNAR_GUID guid; void* sid; } LUNAR_LSA_DNS_DOMAIN;]],
 	})
-	local ok, domain = pcall(function()
+	local ok, domain, domain_sid = pcall(function()
 		local name, status = ffi.new("wchar_t*[1]"), ffi.new("int[1]")
 		local result = netapi.NetGetJoinInformation(nil, name, status)
 		if name[0] ~= nil then netapi.NetApiBufferFree(name[0]) end
@@ -369,10 +371,11 @@ function M.joined_domain()
 		local dns = joined.dns_domain
 		local value = joined.sid ~= nil and dns.buffer ~= nil and dns.length > 0
 			and narrow(dns.buffer, tonumber(dns.length) / ffi.sizeof("wchar_t"))
+		local sid = value and ffi.string(joined.sid, a.GetLengthSid(joined.sid)) or nil
 		a.LsaFreeMemory(info[0])
-		return value or nil
+		return value or nil, sid
 	end)
-	if ok then return domain end
+	if ok then return domain, domain_sid end
 end
 
 --- Replace `dst` with `src` in one step (MoveFileEx REPLACE_EXISTING |
@@ -412,6 +415,51 @@ function M.sha256(data)
 		if hashed and result == 0 then return ffi.string(buffer, 32) end
 	end)
 	if ok then return digest end
+end
+
+--- AES-256-GCM from Windows (CNG). Seals `data`, or opens it when `tag` is given.
+-- @tparam string key 32 bytes.
+-- @tparam string nonce 12 bytes, never reused with the same key.
+-- @tparam string data
+-- @tparam[opt] string tag The 16-byte tag from sealing.
+-- @treturn string|nil The result; nil when unavailable, or when the key or data is wrong.
+-- @treturn string|nil The tag, when sealing.
+function M.aes_gcm(key, nonce, data, tag)
+	local bcrypt = ffi and lib("bcrypt")
+	if not bcrypt or #key ~= 32 or #nonce ~= 12 or #data == 0 or (tag and #tag ~= 16) then return nil end
+	cdef({
+		"long BCryptOpenAlgorithmProvider(void**, const wchar_t*, const wchar_t*, unsigned long);",
+		"long BCryptCloseAlgorithmProvider(void*, unsigned long);",
+		"long BCryptSetProperty(void*, const wchar_t*, const void*, unsigned long, unsigned long);",
+		"long BCryptGenerateSymmetricKey(void*, void**, void*, unsigned long, const void*, unsigned long, unsigned long);",
+		"long BCryptDestroyKey(void*);",
+		[[typedef struct { unsigned long size, version; const void* nonce; unsigned long nonce_size; void* auth;
+			unsigned long auth_size; void* tag; unsigned long tag_size; void* mac; unsigned long mac_size, aad_size;
+			unsigned long long data_size; unsigned long flags; } LUNAR_AEAD_INFO;]],
+		[[long BCryptEncrypt(void*, const void*, unsigned long, void*, void*, unsigned long, void*, unsigned long,
+			unsigned long*, unsigned long);]],
+		[[long BCryptDecrypt(void*, const void*, unsigned long, void*, void*, unsigned long, void*, unsigned long,
+			unsigned long*, unsigned long);]],
+	})
+	local alg, handle = ffi.new("void*[1]"), ffi.new("void*[1]")
+	local ok, out, made = pcall(function()
+		if bcrypt.BCryptOpenAlgorithmProvider(alg, widen("AES"), nil, 0) ~= 0 then return nil end
+		local mode = widen("ChainingModeGCM")
+		if bcrypt.BCryptSetProperty(alg[0], widen("ChainingMode"), mode, ffi.sizeof(mode), 0) ~= 0 then return nil end
+		if bcrypt.BCryptGenerateSymmetricKey(alg[0], handle, nil, 0, key, #key, 0) ~= 0 then return nil end
+		local info, tag_buf = ffi.new("LUNAR_AEAD_INFO"), ffi.new("unsigned char[16]")
+		if tag then ffi.copy(tag_buf, tag, 16) end
+		info.size, info.version = ffi.sizeof(info), 1
+		info.nonce, info.nonce_size = ffi.cast("const char*", nonce), #nonce
+		info.tag, info.tag_size = tag_buf, 16
+		local buffer, written = ffi.new("unsigned char[?]", #data), ffi.new("unsigned long[1]")
+		local run = tag and bcrypt.BCryptDecrypt or bcrypt.BCryptEncrypt
+		if run(handle[0], data, #data, info, nil, 0, buffer, #data, written, 0) ~= 0 then return nil end
+		return ffi.string(buffer, written[0]), not tag and ffi.string(tag_buf, 16) or nil
+	end)
+	if handle[0] ~= nil then bcrypt.BCryptDestroyKey(handle[0]) end
+	if alg[0] ~= nil then bcrypt.BCryptCloseAlgorithmProvider(alg[0], 0) end
+	if ok then return out, made end
 end
 
 --- Make a font file available to this process only (AddFontResourceEx,

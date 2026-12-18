@@ -45,7 +45,7 @@ end)
 describe("imgui parity: split", function()
 	-- iSplitGetWidth1: iupRoundUp(total * VALUE / 1000.0). Measured with the panes split
 	-- at VALUE=350 over a 1336 px grid (BARSIZE 7): IUP's left pane is 466, the host's
-	-- was 465 (it rounded), and the Device toolbar inside it lost 3 px to patch 0008's shrink.
+	-- was 465 (it rounded), and the device tool's toolbar inside it lost 3 px to patch 0008's shrink.
 	it("gives the first child ceil(total * VALUE / 1000)", function()
 		local iup, R = host()
 		local function expanding() return iup.hbox({ iup.vbox({ iup.fill({}) }), iup.fill({}) }) end

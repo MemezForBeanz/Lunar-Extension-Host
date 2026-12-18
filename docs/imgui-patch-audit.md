@@ -11,7 +11,7 @@ platform-specific or belongs to a file the ImGui port deliberately does not emul
 | 0001 flatscrollbar/flattext/flat scrollbox hunks | `widgets/flatscrollbar.lua`, `scrollbox.lua`, `text.lua` | fixed | `imgui_flatscrollbar_spec.lua`, `imgui_scrollbox_spec.lua`, `imgui_text_spec.lua` |
 | 0001 flattoggle/gauge hunks | `widgets/flattoggle.lua`; gauge is not an owned Lua class | matched; gauge not applicable | `imgui_flattoggle_spec.lua` |
 | 0001 `win/iupwin_draw_gdi.c`, WDL GDI+ backend | `Draw.lua`, `widgets/flatdraw.lua` | not applicable (backend-specific; Lua uses Null/ImGui draw lists) | `imgui_fidelity_spec.lua` |
-| 0001 native text line-count/scrollbar hunks (FIRSTVISIBLELINE, NATIVETEXTSCROLL, wheel redirect) | `widgets/text.lua`, `widgets/scrollbox.lua` | ported | `imgui_text_edit_spec.lua`, `imgui_multiline_spec.lua`, org packs `orgb/spec/imgui_resultsview_spec.lua` |
+| 0001 native text line-count/scrollbar hunks (FIRSTVISIBLELINE, NATIVETEXTSCROLL, wheel redirect) | `widgets/text.lua`, `widgets/scrollbox.lua` | ported | `imgui_text_edit_spec.lua`, `imgui_multiline_spec.lua`, org packs `org-a/spec/imgui_resultsview_spec.lua` |
 | 0002 GTK menubar | No Lua equivalent | not applicable (GTK-only) | `imgui_menu_spec.lua` |
 | 0003 list rounded body/border hunks | `widgets/flatlist.lua`, `widgets/flatdraw.lua` | matched | `imgui_flatlist_spec.lua` |
 | 0003 list clear-value focus clamp | `widgets/flatlist.lua` `set_value` | matched | `imgui_flatlist_spec.lua` |

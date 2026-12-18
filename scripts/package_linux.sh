@@ -123,7 +123,7 @@ Version: $version
 Section: utils
 Priority: optional
 Architecture: $arch
-Maintainer: Hayden Phillips <haydenphillips1115@gmail.com>
+Maintainer: Lunar Extension Host maintainers <MemezForBeanz@users.noreply.github.com>
 Installed-Size: $size
 Depends: $depends
 Conflicts: lunar

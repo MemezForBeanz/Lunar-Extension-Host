@@ -13,7 +13,7 @@ mode tip before: Switch to light theme
 EVENTS move@24,20 press1@24,20 release1@24,20 leave@-1,-1
 FLAT_ACTION mode
 mode tip after: Switch to dark theme distinct images during the turn: 5
-titlebar tabs before: OrgB Build Tools | OrgA Tools | Settings
+titlebar tabs before: Organization A Tools | Organization B Tools | Settings
 xy2pos 0:-1 20:-1 40:-1 60:-1 80:-1 100:-1 120:-1 140:-1 160:-1 180:-1 200:-1 220:-1 240:-1 260:-1 280:-1 300:-1
 tab_order table
 has flat_button_cb function
@@ -40,4 +40,4 @@ TO _resolveDrop ok nil
 EVENTS release1@10,14
 TO _resolveDrop ok nil
 TO _resolveDrop ok nil
-titlebar tabs after drag: OrgB Build Tools | OrgA Tools | Settings
+titlebar tabs after drag: Organization A Tools | Organization B Tools | Settings

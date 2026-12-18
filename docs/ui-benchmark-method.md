@@ -1,7 +1,7 @@
 # Comparing the IUP and ImGui hosts
 
 `scripts/benchmark-ui.ps1` runs four fresh-process configurations: IUP and ImGui,
-each with all OrgB/OrgA packs or with zero extensions. Both binaries must be
+each with all Organization A/B packs or with zero extensions. Both binaries must be
 built from the same checkout, with the same compiler and build type:
 
 ```powershell

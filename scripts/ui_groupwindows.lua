@@ -40,7 +40,7 @@ local function click(view, pos, double)
 end
 local loop = iup.MainLoop
 iup.MainLoop = function()
-	local step, shell, groups, root, orgb, micro, rail, expected, page, window = 0
+	local step, shell, groups, root, group_a, group_b, rail, expected, page, window = 0
 	local timer = iup.timer{ time = 100 }
 	function timer:action_cb()
 		step = step + 1
@@ -50,14 +50,17 @@ iup.MainLoop = function()
 				for _, child in ipairs(groups:_children(root)) do
 					local record = groups:groupOf(child)
 					if record then
-						say("group", record.name, #groups:_children(child))
-						if record.name:lower():find("orgb") then orgb = child end
-						if record.name:lower():find("micro") then micro = child end
+						local count = #groups:_children(child)
+						say("group", record.name, count)
+						if count > 0 then
+							if not group_a then group_a = child
+							elseif not group_b then group_b = child end
+						end
 					end
 				end
-				assert(orgb and micro, "load the OrgB and OrgA packs for this probe")
-				groups:setToolbar(orgb, "left"); groups:setToolbar(micro, "left")
-				groups:setCollapsed(orgb, false); groups:setCollapsed(micro, false)
+				assert(group_a and group_b, "load at least two organization packs for this probe")
+				groups:setToolbar(group_a, "left"); groups:setToolbar(group_b, "left")
+				groups:setCollapsed(group_a, false); groups:setCollapsed(group_b, false)
 				if not shell.view_layout:barsVisible() then shell.view_layout:toggleBars() end
 				rail = shell.rail:widget()
 			elseif step >= 25 and step <= 42 then
@@ -65,22 +68,22 @@ iup.MainLoop = function()
 					assert(iup.GetAttributeHandle(root, "VALUE_HANDLE") == expected, "group selection is one click behind")
 					assert(tonumber(iup.GetAttribute(rail, "VALUEPOS")) == groups:_posOf(expected), "group icon does not match its content")
 				end
-				expected = step % 2 == 0 and orgb or micro
+				expected = step % 2 == 0 and group_a or group_b
 				click(rail, groups:_posOf(expected))
 			elseif step == 44 then
-				click(rail, groups:_posOf(orgb), true)
+				click(rail, groups:_posOf(group_a), true)
 			elseif step == 46 then
-				assert(groups:isCollapsed(orgb), "double-click did not collapse group")
+				assert(groups:isCollapsed(group_a), "double-click did not collapse group")
 				say("double-click", "collapsed")
-				click(rail, groups:_posOf(orgb), true)
+				click(rail, groups:_posOf(group_a), true)
 			elseif step == 48 then
-				assert(not groups:isCollapsed(orgb), "double-click did not restore group")
+				assert(not groups:isCollapsed(group_a), "double-click did not restore group")
 				say("switching", "18 clicks aligned", "collapse and restore passed")
 				local mm = ffi.new("GW_MINMAX[1]")
 				user.SendMessageW(hwnd(), 0x24, 0, ffi.cast("intptr_t", mm))
 				assert(mm[0].min_track.x >= 700 and mm[0].min_track.y >= 500, "native minimum missing")
 				say("minimum", mm[0].min_track.x, mm[0].min_track.y)
-				page = assert(groups:_children(orgb)[1])
+				page = assert(groups:_children(group_a)[1])
 				window = shell.tab_windows:open(page)
 			elseif step == 51 then
 				assert(iup.GetParent(page) == window.root, "extension did not pop out")
@@ -93,28 +96,28 @@ iup.MainLoop = function()
 			elseif step == 54 then
 				user.PostMessageA(hwnd(E.state(window.dialog).data.win), 0x10, 0, 0)
 			elseif step == 57 then
-				assert(iup.GetParent(page) == orgb, "native close lost the extension")
-				say("extension", "returned to OrgB")
-				window = shell.tab_windows:open(micro)
+				assert(iup.GetParent(page) == group_a, "native close lost the extension")
+				say("extension", "returned to", groups:groupOf(group_a).name)
+				window = shell.tab_windows:open(group_b)
 			elseif step == 60 then
-				assert(iup.GetParent(micro) == window.root)
+				assert(iup.GetParent(group_b) == window.root)
 				local id = assert(E.state(window.dialog).data.win)
 				R.backend().screenshot(outdir .. "/group-window.bmp", 0, 0, 0, 0, id)
-				say("group", "native window", id, #groups:_children(micro), "extensions preserved")
+				say("group", "native window", id, #groups:_children(group_b), "extensions preserved")
 			elseif step == 63 then
 				user.PostMessageA(hwnd(E.state(window.dialog).data.win), 0x10, 0, 0)
 			elseif step == 66 then
-				assert(iup.GetParent(micro) == root)
+				assert(iup.GetParent(group_b) == root)
 				assert(#shell.tab_windows.windows == 0)
 				say("group", "returned to main", "PASS")
-				groups:setToolbar(orgb, "top")
-				groups:setIconOnly(orgb, true)
+				groups:setToolbar(group_a, "top")
+				groups:setIconOnly(group_a, true)
 				local theme = os.getenv("LUNAR_PROBE_THEME")
 				if theme then require("core.ui.ThemeReactor").themeManager():apply(theme, { skip_save = true, force = true }) end
-				assert(iup.GetAttributeId(root, "TABTITLE", groups:_posOf(orgb)) == "")
-				say("icon only", "full group name retained", groups:groupOf(orgb).name)
+				assert(iup.GetAttributeId(root, "TABTITLE", groups:_posOf(group_a)) == "")
+				say("icon only", "full group name retained", groups:groupOf(group_a).name)
 			elseif step == 68 then
-				order:_showMenu(root, groups:_posOf(orgb))
+				order:_showMenu(root, groups:_posOf(group_a))
 				-- Reopen at a deterministic screen point rather than the OS cursor.
 				for _, overlay in ipairs({ unpack(R.overlays()) }) do overlay:close() end
 				order._menu:popup(400, 100)
@@ -127,8 +130,8 @@ iup.MainLoop = function()
 			elseif step == 70 then
 				R.backend().screenshot(outdir .. "/group-menu.bmp")
 			elseif step == 73 then
-				groups:setIconOnly(orgb, false)
-				assert(iup.GetAttributeId(root, "TABTITLE", groups:_posOf(orgb)) == groups:groupOf(orgb).name)
+				groups:setIconOnly(group_a, false)
+				assert(iup.GetAttributeId(root, "TABTITLE", groups:_posOf(group_a)) == groups:groupOf(group_a).name)
 				say("menu and icon toggle", "PASS")
 				out:close(); os.exit(0)
 			end

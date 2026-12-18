@@ -19,7 +19,7 @@
           "relayout_cpu_ms": 0.2314814814814815,
           "switch_wall_ms": 16.659808888895554,
           "switch_cpu_ms": 1.2152777777777777,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\shipping\\imgui-all-1\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\shipping\\imgui-all-1\\result.json"
         },
         {
           "run": 2,
@@ -38,7 +38,7 @@
           "relayout_cpu_ms": 0.2314814814814815,
           "switch_wall_ms": 16.655950000049998,
           "switch_cpu_ms": 0.3472222222222222,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\shipping\\imgui-all-2\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\shipping\\imgui-all-2\\result.json"
         },
         {
           "run": 3,
@@ -57,7 +57,7 @@
           "relayout_cpu_ms": 1.0416666666666667,
           "switch_wall_ms": 16.65949555552111,
           "switch_cpu_ms": 1.0416666666666667,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\shipping\\imgui-all-3\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\shipping\\imgui-all-3\\result.json"
         }
       ],
       "metrics": {
@@ -157,7 +157,7 @@
           "relayout_cpu_ms": 0.0,
           "switch_wall_ms": null,
           "switch_cpu_ms": null,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\shipping\\imgui-none-1\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\shipping\\imgui-none-1\\result.json"
         },
         {
           "run": 2,
@@ -176,7 +176,7 @@
           "relayout_cpu_ms": 0.0,
           "switch_wall_ms": null,
           "switch_cpu_ms": null,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\shipping\\imgui-none-2\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\shipping\\imgui-none-2\\result.json"
         },
         {
           "run": 3,
@@ -195,7 +195,7 @@
           "relayout_cpu_ms": 0.0,
           "switch_wall_ms": null,
           "switch_cpu_ms": null,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\shipping\\imgui-none-3\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\shipping\\imgui-none-3\\result.json"
         }
       ],
       "metrics": {
@@ -287,7 +287,7 @@
           "relayout_cpu_ms": 2.0833333333333335,
           "switch_wall_ms": 22.83627111109,
           "switch_cpu_ms": 4.861111111111111,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\shipping\\iup-all-1\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\shipping\\iup-all-1\\result.json"
         },
         {
           "run": 2,
@@ -306,7 +306,7 @@
           "relayout_cpu_ms": 1.388888888888889,
           "switch_wall_ms": 22.601785555565556,
           "switch_cpu_ms": 3.298611111111111,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\shipping\\iup-all-2\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\shipping\\iup-all-2\\result.json"
         },
         {
           "run": 3,
@@ -325,7 +325,7 @@
           "relayout_cpu_ms": 1.1574074074074074,
           "switch_wall_ms": 22.197146666682222,
           "switch_cpu_ms": 3.4722222222222223,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\shipping\\iup-all-3\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\shipping\\iup-all-3\\result.json"
         }
       ],
       "metrics": {
@@ -425,7 +425,7 @@
           "relayout_cpu_ms": 0.0,
           "switch_wall_ms": null,
           "switch_cpu_ms": null,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\shipping\\iup-none-1\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\shipping\\iup-none-1\\result.json"
         },
         {
           "run": 2,
@@ -444,7 +444,7 @@
           "relayout_cpu_ms": 0.0,
           "switch_wall_ms": null,
           "switch_cpu_ms": null,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\shipping\\iup-none-2\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\shipping\\iup-none-2\\result.json"
         },
         {
           "run": 3,
@@ -463,7 +463,7 @@
           "relayout_cpu_ms": 0.0,
           "switch_wall_ms": null,
           "switch_cpu_ms": null,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\shipping\\iup-none-3\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\shipping\\iup-none-3\\result.json"
         }
       ],
       "metrics": {
@@ -538,16 +538,16 @@
     }
   },
   "extensions": [
-    "scantool",
-    "buildqueue",
-    "orgb-theme",
-    "devicetool",
-    "logparser",
+    "scan-tool",
+    "build-tool",
+    "org-a-theme",
+    "device-tool",
+    "log-tool",
     "lsp-c",
     "lsp-lua",
-    "orga-theme",
-    "scanchainparser",
-    "timeclock"
+    "org-b-theme",
+    "hardware-tool",
+    "clock-tool"
   ],
   "uncapped": {
     "imgui-all": {
@@ -569,7 +569,7 @@
           "relayout_cpu_ms": 0.925925925925926,
           "switch_wall_ms": 5.249362222174445,
           "switch_cpu_ms": 0.3472222222222222,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\imgui-all-1\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\imgui-all-1\\result.json"
         },
         {
           "run": 2,
@@ -588,7 +588,7 @@
           "relayout_cpu_ms": 0.925925925925926,
           "switch_wall_ms": 5.428938888912334,
           "switch_cpu_ms": 1.9097222222222223,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\imgui-all-2\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\imgui-all-2\\result.json"
         },
         {
           "run": 3,
@@ -607,7 +607,7 @@
           "relayout_cpu_ms": 0.6944444444444445,
           "switch_wall_ms": 5.149544444429889,
           "switch_cpu_ms": 2.0833333333333335,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\imgui-all-3\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\imgui-all-3\\result.json"
         }
       ],
       "metrics": {
@@ -707,7 +707,7 @@
           "relayout_cpu_ms": 0.0,
           "switch_wall_ms": null,
           "switch_cpu_ms": null,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\imgui-none-1\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\imgui-none-1\\result.json"
         },
         {
           "run": 2,
@@ -726,7 +726,7 @@
           "relayout_cpu_ms": 0.0,
           "switch_wall_ms": null,
           "switch_cpu_ms": null,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\imgui-none-2\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\imgui-none-2\\result.json"
         },
         {
           "run": 3,
@@ -745,7 +745,7 @@
           "relayout_cpu_ms": 1.0416666666666667,
           "switch_wall_ms": null,
           "switch_cpu_ms": null,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\imgui-none-3\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\imgui-none-3\\result.json"
         }
       ],
       "metrics": {
@@ -837,7 +837,7 @@
           "relayout_cpu_ms": 0.8101851851851852,
           "switch_wall_ms": 22.254650000023332,
           "switch_cpu_ms": 2.4305555555555554,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\iup-all-1\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\iup-all-1\\result.json"
         },
         {
           "run": 2,
@@ -856,7 +856,7 @@
           "relayout_cpu_ms": 1.3888888888888888,
           "switch_wall_ms": 22.457090000050002,
           "switch_cpu_ms": 5.034722222222222,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\iup-all-2\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\iup-all-2\\result.json"
         },
         {
           "run": 3,
@@ -875,7 +875,7 @@
           "relayout_cpu_ms": 0.8101851851851852,
           "switch_wall_ms": 22.076224444431112,
           "switch_cpu_ms": 1.0416666666666667,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\iup-all-3\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\iup-all-3\\result.json"
         }
       ],
       "metrics": {
@@ -975,7 +975,7 @@
           "relayout_cpu_ms": 0.0,
           "switch_wall_ms": null,
           "switch_cpu_ms": null,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\iup-none-1\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\iup-none-1\\result.json"
         },
         {
           "run": 2,
@@ -994,7 +994,7 @@
           "relayout_cpu_ms": 1.0416666666666667,
           "switch_wall_ms": null,
           "switch_cpu_ms": null,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\iup-none-2\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\iup-none-2\\result.json"
         },
         {
           "run": 3,
@@ -1013,7 +1013,7 @@
           "relayout_cpu_ms": 2.0833333333333335,
           "switch_wall_ms": null,
           "switch_cpu_ms": null,
-          "path": "C:\\Users\\user\\.t3\\worktrees\\Lunar-Extension-Host\\t3-e1ac5704-ee0a8910720ecb4f\\docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\iup-none-3\\result.json"
+          "path": "docs\\benchmarks\\2026-11-13-performance\\gpu-uncapped\\iup-none-3\\result.json"
         }
       ],
       "metrics": {

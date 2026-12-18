@@ -10,7 +10,9 @@ settings and ships the organization's own extensions. Lunar looks the same in
 every organization; a pack's tools open together in its own tab group (say,
 "Acme Tools"), and its logo sits in the status bar.
 
-Lunar runs on Windows and Linux (GTK 3, under X11 or XWayland).
+Lunar runs on Windows (Dear ImGui over Direct3D 11) and Linux (Dear ImGui over
+SDL3/OpenGL 3.3, plus a legacy IUP / GTK 3 host under X11 or XWayland). Extensions
+continue to use the IUP-compatible UI API (`ctx.iup`) unchanged.
 
 Double-click a group tab or sidebar entry to hide or restore its child tab bar.
 Its right-click menu also offers **Show icon only** (or the first letter when no
@@ -25,12 +27,12 @@ positions in the main layout.
 
 | | |
 |---|---|
-| **The host** | `src\c` (IUP 3.32 + LuaJIT bootstrap, native modules) and `src\lua\core` (the shell, services and UI kit) |
-| **Themes** | Classic, Lunar and One palettes, each with light and dark modes, plus a motion system |
+| **The host** | `src\c\` (LuaJIT bootstrap, platform and native modules), `src\cpp\` (Dear ImGui Direct3D 11 and SDL3/OpenGL 3 backends, GDI font loader, native layout kernel) and `src\lua\core\` (the shell, services, UI kit and `src\lua\core\imgui\` IUP-compatible Dear ImGui layer) |
+| **Themes** | Carbon (White, Gray 10, Gray 90, Gray 100), Lunar (Light and Dark) and One (Light and Dark Pro) palettes, plus a motion system |
+| **Built-in & optional extensions** | `plugins\` (`lsp-c`, `lsp-lua`) and `extensions\` (`lsp-csharp`, `lsp-python`, `media`, `media-server`) |
 | **An example extension** | `exampleplugins\hello.lua` |
 
-Lunar ships with **no** bundled tools: `plugins\` is empty. Tools come from
-extensions you write or from an org pack.
+Additional tools come from extensions you write or from an org pack.
 
 ## Running
 
@@ -51,8 +53,11 @@ Packaged builds need no Lua, CMake or compiler.
 - **Linux .deb** (for people who prefer the package manager; Ubuntu 24.04+, Mint 22+, Debian 13): `sudo apt install
   ./lunar-extension-host_<version>_amd64.deb` installs to `/opt/lunar` with the
   `lunar` command and a menu entry.
-- **Linux AppImage** (no install): `chmod +x Lunar-<version>-x86_64.AppImage` and run it. It
-  uses the system's GTK 3 and OpenSSL 3 (any current desktop distribution has them).
+- **Linux AppImage** (no install): `chmod +x Lunar-<version>-x86_64.AppImage` and run it.
+  The packaged Linux builds (`.run`, `.deb` and AppImage) currently come from the
+  `linux-release` (IUP / GTK 3) preset and use the system's GTK 3 and OpenSSL 3;
+  the SDL3/OpenGL 3 ImGui Linux build is built from source via `linux-imgui-dev` /
+  `linux-imgui-release` (see `docs/linux-imgui.md`).
 
 The process shows as **Lunar** on every platform (Task Manager, `ps`, the taskbar).
 
@@ -111,18 +116,21 @@ On a stock Windows install, users *can* create folders under `%ProgramData%`, so
 installer must create `Lunar Extension Host` with admin-only permissions. Anything
 that fails the check is ignored, and Help > Window Diagnostics says why.
 
-**Install or update from a source on Windows.** Open **Install organization
-pack...** in Settings or the Ctrl+P command palette and enter the publisher's
-UNC share folder or HTTPS folder. Lunar shows the pack name and version before
-asking to restart and install. The restart requires administrator approval in
-Windows. If a share denies access, **Connect to <server>** lets you enter an
-account with share access and saves it in Windows Credential Manager.
+**Install or update from a source on Windows.** On a PC joined to a Windows domain
+Lunar has an entry for, the first start offers that organization's pack; nothing is
+installed without a yes. The entries are encrypted, so only PCs of the domain can read
+whose they are and where the pack is (`docs/trust-model.md`). Anywhere else, open
+**Install organization pack...** in Settings or the Ctrl+P command palette and enter the publisher's UNC share
+folder or HTTPS folder. Lunar shows the pack name and version before asking to
+restart and install. The restart requires administrator approval in Windows. If
+a share denies access, **Connect to <server>** lets you enter an account with
+share access and saves it in Windows Credential Manager.
 
-Lunar checks the selected, trusted pack's `update.source` at startup and every
-six hours. Use the update icon or **Check for Updates** in Ctrl+P to check now and
-install an available tools update. Linux pack installs and updates still use the
-organization's administrator install process. Packs in `LUNAR_PROFILE_DIR`
-do not use the updater.
+Once a pack is installed and trusted, Lunar checks its `update.source` at
+startup and every six hours. Use the update icon or **Check for Updates** in
+Ctrl+P to check now and install an available tools update. Linux pack installs
+and updates still use the organization's administrator install process. Packs in
+`LUNAR_PROFILE_DIR` do not use the updater.
 
 **Publish a pack.** Put `pack.json` and the immutable `<id>-<version>.zip` it
 identifies in the same folder. Write access to this source means code execution
@@ -177,25 +185,29 @@ tab groups, logging, native services and API stability.
 
 - Windows 10/11, PowerShell 5.1+
 - [MSYS2](https://www.msys2.org/) MinGW-w64 at `C:\msys64\mingw64`:
-  `pacman -S mingw-w64-x86_64-toolchain mingw-w64-x86_64-make mingw-w64-x86_64-cmake mingw-w64-x86_64-python perl`
-  (gcc, `mingw32-make`, CMake 3.21+, Python 3 for the embedding steps, Perl for OpenSSL)
-- [Git for Windows](https://git-scm.com/download/win) on PATH: the IUP fork build applies
-  its patch series with `git apply` (use Git for Windows, not MSYS2's git: putting
-  `C:\msys64\usr\bin` on PATH breaks the MinGW Makefiles generator)
+  `pacman -S mingw-w64-x86_64-toolchain mingw-w64-x86_64-make mingw-w64-x86_64-cmake mingw-w64-x86_64-python perl make`
+  (gcc/g++ for C11/C++17, `mingw32-make`, CMake 3.21+, Python 3 for the embedding steps, Perl for OpenSSL)
+- [Git for Windows](https://git-scm.com/download/win) on PATH if you also build the
+  legacy IUP backend (`-DLUNAR_UI=IUP`): its patch series uses `git apply` (use Git
+  for Windows, not MSYS2's git: putting `C:\msys64\usr\bin` on PATH breaks the MinGW
+  Makefiles generator)
 
 Then, once per checkout:
 
 ```powershell
-scripts\bootstrap.ps1 -Dev   # LuaJIT, IUP libraries, OpenSSL, the rock tree, and the dev tools
+scripts\bootstrap.ps1 -Dev   # LuaJIT, OpenSSL, the rock tree, dev tools (and legacy IUP 3.32 libs)
 ```
 
-The small dependencies CMake compiles (LuaFileSystem, lua-cjson, LuaSocket,
-LuaSec, Copas, NanoSVG) are in Git under `vendor\`. `bootstrap.ps1` restores the
-rest from pinned, hash-checked sources; `vendor\README.md` lists both.
+The dependencies CMake compiles directly — Dear ImGui (`imgui\`), `cimgui\`, `stb\`,
+LuaFileSystem, lua-cjson, LuaSocket, LuaSec, Copas and NanoSVG — are tracked in Git
+under `vendor\`. `bootstrap.ps1` restores the rest (LuaJIT, OpenSSL, the LuaRocks
+tree, and the IUP 3.32 archives for legacy `-DLUNAR_UI=IUP` builds) from pinned,
+hash-checked sources; `vendor\README.md` lists both.
 
-The IUP changes Lunar needs (gradients, rounded corners, a few fixes) live as a
-patch series in `iup-fork\`. The build downloads pristine IUP 3.32, applies the
-patches and builds `libiup.a`.
+Since 1.7.0, `LUNAR_UI` defaults to `IMGUI` (Dear ImGui over Direct3D 11 on Windows,
+preserving IUP API compatibility for extensions via `src\lua\core\imgui\`). The legacy
+IUP 3.32 backend (`-DLUNAR_UI=IUP`) remains available; its patches live in `iup-fork\`
+and build `libiup.a` from pristine IUP 3.32.
 
 ### Build, run, test
 
@@ -208,7 +220,9 @@ close it. Choose all org packs and supply their folder to include their tool pag
 Use **Help > Reload demo data** to restore the sample data after interacting.
 Only pages with capture fixtures are populated; these fixtures are UI examples,
 not a complete simulation of build, filesystem, or device operations.
-`ui_fixtures.lua` itself is a data module, not an application launcher.
+`ui_fixtures.lua` itself is a data module, not an application launcher; set
+`LUNAR_UI_FIXTURES` to a Lua fixture file path to supply sample data for
+external organization-pack pages.
 
 Two other dev tasks run Lua scripts automatically after building:
 
@@ -235,14 +249,30 @@ build\win\bin\Lunar.exe
 cmake --preset release; cmake --build --preset release   # build\rel  (what ships)
 ```
 
-On Linux (X11 or XWayland, GTK 3; LuaJIT 2.1 installed in `/usr/local`):
+On Linux (LuaJIT 2.1 installed in `/usr/local`, or pass `-DLUNAR_LUAJIT_PREFIX=...`):
 
-```sh
-scripts/dev.sh bootstrap && python3 scripts/build_iup.py
-cmake --preset linux-dev && cmake --build --preset linux-dev   # build/linux
-build/linux/bin/lunar
-scripts/dev.sh check                                            # test + lint + docs
-```
+- **Dear ImGui (SDL3 + OpenGL 3.3)** — needs a C/C++ toolchain, CMake, Ninja,
+  Python 3, pkg-config, OpenSSL, Fontconfig, GLib, GdkPixbuf, OpenGL dev files,
+  and SDL3 3.2+ (otherwise CMake fetches and builds pinned SDL 3.2.20, which
+  needs X11 and/or Wayland dev headers; see `docs/linux-imgui.md` and
+  `.github/workflows/linux-imgui.yml` for the Ubuntu 24.04 package list):
+
+  ```sh
+  scripts/dev.sh bootstrap
+  cmake --preset linux-imgui-dev && cmake --build --preset linux-imgui-dev   # build/linux-imgui-dev
+  build/linux-imgui-dev/bin/lunar
+  scripts/dev.sh check                                                      # test + lint + docs
+  ```
+
+- **Legacy IUP / GTK 3** (X11 or XWayland; currently used by `ci.yml` and
+  `scripts/package_linux.sh` to build `.run`, `.deb` and AppImage packages;
+  needs `libgtk-3-dev`, `libssl-dev`, `libfontconfig-dev`, `libx11-dev`, `libxext-dev`):
+
+  ```sh
+  scripts/dev.sh bootstrap && python3 scripts/build_iup.py
+  cmake --preset linux-dev && cmake --build --preset linux-dev   # build/linux
+  build/linux/bin/lunar
+  ```
 
 | `make` target | Does |
 |---|---|
@@ -280,10 +310,11 @@ caches. For a different port, run `scripts/run-dev-extensions.ps1 -Port 18422`.
 
 Things that are easy to break:
 
-- `src\Lunar.def` is the exe's export list, regenerated by
-  `scripts\gen-exports.ps1`. Symbols reached only through FFI (`nsvg*`, `Iup*`) must
-  be listed, or the linker drops them and startup fails with
-  `cannot resolve symbol`.
+- In legacy IUP builds (`-DLUNAR_UI=IUP`), `src\Lunar.def` is the exe's export list,
+  regenerated by `scripts\gen-exports.ps1` (symbols reached only through FFI such as
+  `nsvg*` and `Iup*` must be listed, or startup fails with `cannot resolve symbol`).
+  The default ImGui build links with `-Wl,--export-all-symbols` on Windows and
+  `-Wl,--export-dynamic` on Linux.
 - `vendor\subprocess.h` carries a local quoting fix for drive roots and UNC
   paths; don't replace it with upstream.
 - After rebuilding OpenSSL, run `build\win\bin\LunarCLI.exe`
@@ -323,23 +354,30 @@ The version comes from `APP_VERSION` in `src\lua\core\main.lua`. Publishing
 targets have no defaults: `-PublishGitHub` needs `-Repo owner/name`, and
 `-PublishShare` needs `-HostRoot \\server\share\path`.
 
-CI (`.github/workflows/ci.yml`) builds, tests and packages both platforms on every
-push and pull request; pushing a `vX.Y.Z` tag runs `release.yml`, which builds the
-same way and stages a **draft** GitHub release with every package and `SHA256SUMS`.
+CI (`.github/workflows/ci.yml`) builds, tests and packages Windows (ImGui) and
+Linux (IUP) on every push and pull request, and `.github/workflows/linux-imgui.yml`
+builds and checks the Linux SDL3/OpenGL 3 ImGui host. Pushing a `vX.Y.Z` tag runs
+`.github/workflows/release.yml`, which stages a **draft** GitHub release with every
+package and `SHA256SUMS`.
 
 ## Repository layout
 
 ```text
-assets\           icons, theme fonts, the exe manifest and resources
-docs\             guides for the API reference site
-exampleplugins\   a minimal extension
-iup-fork\         Lunar's IUP patch series and its verification harness
-plugins\          built-in extensions (empty in this repository)
-scripts\          dependency, build, test, docs and packaging scripts
-spec\             busted specs and fixtures
-src\c\            native host and modules
-src\lua\core\     the Lua shell, services and UI kit
-vendor\           third-party sources and toolchains (mostly machine-local)
+assets\             icons, theme fonts, glass backdrops, the exe manifest and resources
+cmake\              CMake modules (ImGuiLinux.cmake, IupScintilla.cmake)
+docs\               guides for the API reference site and architecture notes
+exampleplugins\     a minimal extension
+extensions\         optional project extensions (LSP and media)
+include\            shared C headers
+iup-fork\           legacy IUP 3.32 patch series and its verification harness
+plugins\            built-in extensions (lsp-c, lsp-lua)
+scripts\            dependency, build, test, docs, probe and packaging scripts
+spec\               busted specs and fixtures
+src\c\              native host entry points, platform layers and C modules
+src\cpp\            Dear ImGui native backends (D3D11, SDL3/GL3), GDI fonts and layout kernel
+src\lua\core\       the Lua shell, services, UI kit and imgui\ IUP-compatible runtime
+src\lua\installer\  cross-platform installer wizard modules
+vendor\             third-party sources (Dear ImGui, cimgui, stb, Lua libs) and toolchains
 ```
 
 ## License

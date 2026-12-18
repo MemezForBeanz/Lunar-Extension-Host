@@ -8,7 +8,7 @@ loaded, rather than extension registration or simple repainting.
 Both were built from `fbfb980` in the same worktree using MinGW RelWithDebInfo.
 The machine has an i9-12900K (24 logical CPUs), 31.8 GiB RAM, and Windows 11 build
 22631. ImGui uses the current default WARP software renderer and GDI glyph loader.
-The org-pack checkout is `6e17cc4`. Five fresh processes per configuration were
+Five fresh processes per configuration were
 measured with shipping VSync, then three more per configuration without VSync.
 
 | Median, default settings | IUP core | ImGui core | IUP all packs | ImGui all packs |
@@ -31,7 +31,7 @@ nine pages. Core means zero extensions, neutral org configuration, and Settings.
 ## What costs time
 
 1. **A shared network-dependent startup delay.** Both startup profiles spend most
-   samples in `copas.connect` under `async.probeTcp`. Scan Tool's onReady source
+   samples in `copas.connect` under `async.probeTcp`. Scan tool's onReady source
    discovery probes its configured servers. As a diagnostic only, returning
    unreachable immediately from the probe helper brought readiness to **786 ms
    for IUP and 523 ms for ImGui**. These are single profiled diagnostic runs, not
@@ -72,7 +72,7 @@ A separate settled-idle check waited eight seconds, then measured ten seconds:
 On this 24-logical-CPU machine, 1.093% of one core is about **0.046% of total CPU**.
 Both are light at rest. ImGui carries approximately 24 MiB more private commit in
 the core case and 37 MiB more with packs. Its org-pack timers trigger occasional
-whole-scene work; the Time Clock's one-second tick writes several UI attributes.
+whole-scene work; the Clock tool's one-second tick writes several UI attributes.
 The shorter early-idle windows in the main runs are kept in the raw results and
 show more startup activity. The settled check is one longer observation per case,
 not five repeats.

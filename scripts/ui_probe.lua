@@ -247,7 +247,7 @@ if LIVE then
 	end)
 	-- Nothing a click hands to the OS shell may run: a browser, an explorer window or an
 	-- elevated process opens on the user's own desktop, outside the probe's hidden one
-	-- (the Time Clock page's "Open website" did). Each launch is recorded as an O line.
+	-- (for example, an extension's "Open website" button). Each launch is recorded as an O line.
 	local function open_stub(target) emit("O", "open", tostring(target)); return true end
 	local function elevate_stub(argv)
 		emit("O", "elevate", type(argv) == "table" and table.concat(argv, " ") or tostring(argv)); return true

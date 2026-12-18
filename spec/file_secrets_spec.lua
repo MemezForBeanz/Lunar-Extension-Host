@@ -16,12 +16,12 @@ end
 local function good()
 	return {
 		["/etc/lunar/secrets"] = { mode = "directory", permissions = "rwxr-xr-x" },
-		["/etc/lunar/secrets/scantool"] = { mode = "directory", permissions = "rwxr-x---" },
-		["/etc/lunar/secrets/scantool/SCAN_TOKEN"] = { mode = "file", permissions = "rw-r-----", data = "abc123\n" },
+		["/etc/lunar/secrets/scanner"] = { mode = "directory", permissions = "rwxr-x---" },
+		["/etc/lunar/secrets/scanner/TOKEN_A"] = { mode = "file", permissions = "rw-r-----", data = "abc123\n" },
 	}
 end
 
-local T = "Lunar Extension Host/scantool/SCAN_TOKEN"
+local T = "Lunar Extension Host/scanner/TOKEN_A"
 
 describe("core.lib.FileSecrets", function()
 	it("reads a provisioned secret and strips one trailing newline", function()
@@ -31,19 +31,19 @@ describe("core.lib.FileSecrets", function()
 	it("says not found for a missing extension folder, file or empty value", function()
 		local fs = good()
 		assert.are.same({ nil, "not found" }, { store(fs).secret_get("Lunar Extension Host/other/X") })
-		assert.are.same({ nil, "not found" }, { store(fs).secret_get("Lunar Extension Host/scantool/NOPE") })
-		fs["/etc/lunar/secrets/scantool/SCAN_TOKEN"].data = "\n"
+		assert.are.same({ nil, "not found" }, { store(fs).secret_get("Lunar Extension Host/scanner/NOPE") })
+		fs["/etc/lunar/secrets/scanner/TOKEN_A"].data = "\n"
 		assert.are.same({ nil, "not found" }, { store(fs).secret_get(T) })
 	end)
 
 	it("refuses anything the service account (or anyone but root) could replace", function()
 		local cases = {
-			{ "/etc/lunar/secrets/scantool/SCAN_TOKEN", { uid = 984 }, "not root" },
-			{ "/etc/lunar/secrets/scantool/SCAN_TOKEN", { permissions = "rw-rw----" }, "its group can modify it" },
-			{ "/etc/lunar/secrets/scantool/SCAN_TOKEN", { permissions = "rw-r--r--" }, "anyone can read it" },
-			{ "/etc/lunar/secrets/scantool/SCAN_TOKEN", { link = true }, "is a symlink" },
-			{ "/etc/lunar/secrets/scantool", { permissions = "rwxrwx---" }, "its group can modify it" },
-			{ "/etc/lunar/secrets/scantool", { link = true }, "is a symlink" },
+			{ "/etc/lunar/secrets/scanner/TOKEN_A", { uid = 984 }, "not root" },
+			{ "/etc/lunar/secrets/scanner/TOKEN_A", { permissions = "rw-rw----" }, "its group can modify it" },
+			{ "/etc/lunar/secrets/scanner/TOKEN_A", { permissions = "rw-r--r--" }, "anyone can read it" },
+			{ "/etc/lunar/secrets/scanner/TOKEN_A", { link = true }, "is a symlink" },
+			{ "/etc/lunar/secrets/scanner", { permissions = "rwxrwx---" }, "its group can modify it" },
+			{ "/etc/lunar/secrets/scanner", { link = true }, "is a symlink" },
 			{ "/etc/lunar/secrets", { permissions = "rwxr-xrwx" }, "anyone can modify it" },
 			{ "/etc/lunar/secrets", { uid = 1000 }, "not root" },
 		}
@@ -66,8 +66,8 @@ describe("core.lib.FileSecrets", function()
 
 	it("rejects malformed targets", function()
 		local s = store(good())
-		for _, t in ipairs({ "x", "Lunar Extension Host/scantool", "Lunar Extension Host/../SCAN_TOKEN/x",
-			"Lunar Extension Host/a/b/c", "Lunar Extension Host/scantool/.." }) do
+		for _, t in ipairs({ "x", "Lunar Extension Host/scanner", "Lunar Extension Host/../TOKEN_A/x",
+			"Lunar Extension Host/a/b/c", "Lunar Extension Host/scanner/.." }) do
 			assert.are.same({ nil, "bad target" }, { s.secret_get(t) }, t)
 		end
 	end)
@@ -82,7 +82,7 @@ describe("core.lib.FileSecrets", function()
 
 	it("refuses an oversized secret", function()
 		local fs = good()
-		fs["/etc/lunar/secrets/scantool/SCAN_TOKEN"].data = string.rep("x", 65537)
+		fs["/etc/lunar/secrets/scanner/TOKEN_A"].data = string.rep("x", 65537)
 		local v, err = store(fs).secret_get(T)
 		assert.is_nil(v)
 		assert.truthy(err:find("64 KiB", 1, true))

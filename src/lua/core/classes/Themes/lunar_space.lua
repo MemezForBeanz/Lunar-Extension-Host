@@ -274,7 +274,7 @@ local S = M.SVG
 -- Where the bodies sit: px from the window's right and top, so they keep their place in
 -- the pages (laid out from the top and the right) at any window size. The preferred place
 -- is the band y 325..483 that most pages' right side shares (Media's hero card covers
--- 250..483, the Device editor 325 and down, Build Queue and Settings leave it open). A body is
+-- 250..483, the device tool's editor 325 and down, Build Queue and Settings leave it open). A body is
 -- whole or hidden, never an arc in a gap between two panels: `whole = true` tests its box
 -- (art and glow, plus parallax) against the layout actually laid over it and fades it out
 -- where it would be partly covered (core.ui.Background.cover).

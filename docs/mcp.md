@@ -11,7 +11,7 @@ Declare `"mcp"` in the manifest's `capabilities`, and include `"headless"` in
 `modes` (schema version 2, host API 5). For example:
 
 ```json
-{"schema_version":2,"id":"scantool","name":"Scan Tool","version":"1.0",
+{"schema_version":2,"id":"example-tool","name":"Example Tool","version":"1.0",
  "host_api":5,"modes":["headless"],"capabilities":["mcp"]}
 ```
 

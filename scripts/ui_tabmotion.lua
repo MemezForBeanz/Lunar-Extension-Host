@@ -99,7 +99,7 @@ local function click(strip, lx, ly)
 	user32.PostMessageW(target, 0x0202, 0, l)
 end
 
-local queue, qi, phase, wait, q_busy = {}, 1, "boot", 0, nil
+local queue, qi, phase, wait, q_busy, first_page_tab = {}, 1, "boot", 0, nil, nil
 -- LUNAR_TABMOTION_SHOTS=1 (ImGui): every frame drawn while the first page transition
 -- runs, as tabmotion-<n>.bmp (the request lands on the frame it is made in)
 if IMGUI and os.getenv("LUNAR_TABMOTION_SHOTS") == "1" then
@@ -110,8 +110,9 @@ if IMGUI and os.getenv("LUNAR_TABMOTION_SHOTS") == "1" then
 		if transition and transition:busy() then return true end
 		local ok, FT = pcall(require, "core.imgui.widgets.flattabs")
 		local q = queue and queue[qi]
-		-- the first page-strip switch (Device Tool), not the group strip's
-		if not (q and q.name == (os.getenv("LUNAR_TABMOTION_TAB") or "Device Tool")) then return false end
+		-- the first page-strip switch (not the group strip's), or LUNAR_TABMOTION_TAB
+		local target = os.getenv("LUNAR_TABMOTION_TAB") or first_page_tab
+		if not (q and target and q.name == target) then return false end
 		return ok and type(FT) == "table" and FT.pageTransition and FT.pageTransition(q.strip) ~= nil
 	end
 	R.frame = function(...)
@@ -130,12 +131,15 @@ iup.MainLoop = function()
 			if phase == "boot" then
 				wait = wait + 1
 				if wait < 60 then return end -- about 2 s: extensions settle
-				for _, s in ipairs(strips(host.dialog)) do
+				local found_strips = strips(host.dialog)
+				for si, s in ipairs(found_strips) do
 					for _, t in ipairs(tab_centers(s, 8)) do
-						queue[#queue + 1] = { strip = s, pos = t.pos, x = t.x,
-							name = tostring(iup.GetAttribute(s, "TABTITLE" .. t.pos)) }
+						local name = tostring(iup.GetAttribute(s, "TABTITLE" .. t.pos))
+						if si > 1 and not first_page_tab then first_page_tab = name end
+						queue[#queue + 1] = { strip = s, pos = t.pos, x = t.x, name = name }
 					end
 				end
+				if not first_page_tab and queue[1] then first_page_tab = queue[1].name end
 				say("strip tabs to click: %d", #queue)
 				phase, wait = "click", 0
 			elseif phase == "click" then

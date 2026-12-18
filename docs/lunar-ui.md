@@ -361,7 +361,7 @@ UI can add entries.
 ```lua
 local ui = require("core.lui")
 
-local bookmarks = ui.createStore({ items = { "Build Queue", "Device", "Log Parser" } })
+local bookmarks = ui.createStore({ items = { "Build tool", "Device tool", "Log tool" } })
 
 -- A dialog component: a controlled entry, Enter and Escape on the dialog.
 local function AddDialog(p)
@@ -546,7 +546,7 @@ presses its keys while the dialog is up.
 ### Evidence: the running app before and after
 
 The exe was built with the same flow before and after and run on a private desktop at the
-default size with the OrgB org packs, each time with `scripts/ui_probe.lua` (once with
+default size with the Organization A org packs, each time with `scripts/ui_probe.lua` (once with
 `LUNAR_PROBE_NOCLICK=1` for rectangles and resolved attributes, once clicking every
 control) and `scripts/ui_capture.lua ... shot` (24 page shots). Runs: `before` and
 `before2` (the old code: the probe and capture scripts load the Lua of the checkout they are
@@ -561,7 +561,7 @@ review changes).
   the only differences are how many repaint `ACTION`s follow, which differ the same way
   between two runs of the old code.
 - **Pixels, old code (before2) vs final code (after3)**: 0 differing pixels on 21 of the 24
-  shots. The other three: the Time Clock page (its clock text), and about 100 px on two
+  shots. The other three: the Clock tool page (its clock text), and about 100 px on two
   activity shots, all inside the 14 px spinning activity icon (x 49-62 at the bar's left),
   which is at a different angle in every run. Two runs of the same code differ on the same
   pages by the same amounts (after vs after2: the clock page, and 90-445 px on the activity

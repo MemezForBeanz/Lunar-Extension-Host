@@ -99,7 +99,8 @@ end
 M.temp_dir = backend.temp_dir
 M.home_dir = backend.home_dir
 M.dns_domain = backend.dns_domain
---- DNS name of the Windows machine's joined Active Directory domain, or nil.
+--- DNS name and SID (raw bytes) of the Windows machine's joined Active Directory domain, or nil.
+-- @treturn string|nil
 -- @treturn string|nil
 function M.joined_domain()
 	if backend.joined_domain then return backend.joined_domain() end
@@ -163,6 +164,7 @@ M.write_private_file = backend.write_private_file
 M.random_bytes = backend.random_bytes
 --- Return a binary SHA-256 digest, or nil on failure.
 M.sha256 = backend.sha256
+M.aes_gcm = backend.aes_gcm
 
 --- `set_mode(file, mode)`: set a file's permission bits (`tonumber("755", 8)`).
 -- POSIX only; Windows has no such bits and reports success without doing anything.

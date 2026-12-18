@@ -42,7 +42,7 @@ LUNAR_PROFILE_DIR=/path/to/orgpacks LUNAR_PROFILE='*' \
   build/linux-imgui-dev/bin/lunar scripts/imgui_linux_smoke.lua /tmp/lunar-probe
 ```
 
-The full-shell probe requires the OrgB and OrgA packs. It checks group
+The full-shell probe requires at least two organization packs. It checks group
 identity when switching packs, collapse/restore, and extension/group pop-out
 and return, and saves BMP captures. It drives Lua control events; it does not
 replace physical mouse/keyboard and compositor integration testing.

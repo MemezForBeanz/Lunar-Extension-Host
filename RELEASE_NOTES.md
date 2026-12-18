@@ -1,5 +1,11 @@
 # Lunar Extension Host release notes
 
+## 1.9.4
+
+- **Private first-start pack offers:** Lunar still offers an organization's pack the
+  first time it starts on one of that organization's PCs, but where the pack lives is
+  now encrypted. Only PCs joined to the organization's Windows domain can read it.
+
 ## 1.9.3
 
 - **Pop-out windows fit your monitor:** they are sized to the screen they open on,
@@ -237,20 +243,18 @@ Check downloads against `SHA256SUMS`.
   breadcrumb navigation, and tool layouts adapt to narrow panes. Resizing is
   faster, pages no longer paint over each other, and the workspace has rounded
   upper-left and lower-left junctions with the toolbars.
-- **OrgA org pack:** **OrgA Tools** has four direct child tabs:
-  **Scan Tool Scan**, **Scan Tool Server**, **Scan Tool Review**, and
-  **Time Clock**. Removed the unnecessary intermediate extension groups and gave
-  the Scan Tool tabs names that stand on their own. Existing saved layouts are
-  repaired on startup, including old pack names, duplicate groups and misplaced
-  organization groups, while preserving tab identities and selection.
+- **Organization pack layouts:** flattened unnecessary intermediate extension groups
+  so a pack's tools can appear as direct child tabs with standalone names. Existing
+  saved layouts are repaired on startup, including old pack names, duplicate groups
+  and misplaced organization groups, while preserving tab identities and selection.
 - **Extension development:** expanded page-layout helpers, themed list and
   segmented controls, responsive layouts and requirements displays. Added an
   interactive GUI demo and script-launch tasks for checking populated pages.
 
 **Updating:** earlier builds with the broken share-only updater need one manual
 upgrade to this version; later releases can then be discovered through GitHub.
-Restart Lunar after updating to apply the saved-layout repairs. The OrgA tab
-changes also require the updated OrgA org pack.
+Restart Lunar after updating to apply the saved-layout repairs. Updated tab
+layouts also require the corresponding updated organization pack.
 
 ## 1.2.0
 

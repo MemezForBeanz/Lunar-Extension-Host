@@ -149,7 +149,10 @@ end
 
 describe("organization pack installation helper", function()
 	it("verifies the exact built-in first-install source and accepts a manual source", function()
-		local id, source = OrgSources.lookup("orga.example")
+		local id, source = "example-org", [[\\files.example.test\packs\example-org]]
+		local known = OrgSources.isKnownSource
+		finally(function() OrgSources.isKnownSource = known end)
+		OrgSources.isKnownSource = function(i, s) return i == id and s == source end
 		local win = Path.new({ windows = true })
 		local req = { manifest = manifest({ id = id, file = id .. "-3.zip" }), bootstrap = true,
 			source = source, install_origin = "known_org" }

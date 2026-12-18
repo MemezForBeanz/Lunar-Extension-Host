@@ -1,13 +1,13 @@
 param([int]$Runs = 5, [string]$OutputDir = 'build/ui-benchmark', [switch]$Profile, [switch]$Uncapped,
  [switch]$IdleOnly, [int]$IdleMs = 2000, [int]$WarmupMs = 2000, [switch]$SkipNetworkProbes,
- [string]$OrgPacksDir = 'C:\Users\user\.t3\worktrees\lunar-orgpacks-imgui-1',
+ [string]$OrgPacksDir = '',
  [ValidateSet('warp','auto','hardware')][string]$Renderer='warp',
  [ValidateSet('auto','lua','native')][string]$Layout='auto')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $out = [IO.Path]::GetFullPath((Join-Path $repo $OutputDir))
 New-Item -ItemType Directory -Force $out | Out-Null
-$packs = $OrgPacksDir
+$packs = if ($OrgPacksDir) { $OrgPacksDir } elseif ($env:LUNAR_PROFILE_DIR) { $env:LUNAR_PROFILE_DIR } else { [IO.Path]::GetFullPath((Join-Path $repo '../lunar-orgpacks')) }
 if (-not (Test-Path -LiteralPath $packs)) { throw "Org packs missing: $packs" }
 # Own and close every process/thread/desktop handle. No visible windows or user settings.
 Add-Type -TypeDefinition @'
@@ -77,7 +77,7 @@ try {
  }
  $records | ConvertTo-Json | Set-Content "$out/index.json" -Encoding utf8
  $system = Get-CimInstance Win32_ComputerSystem
- [pscustomobject]@{date=(Get-Date).ToString('o');commit=(git -C $repo rev-parse HEAD);packsCommit=(git -C $packs rev-parse HEAD);logicalCpus=$system.NumberOfLogicalProcessors;memoryGB=[math]::Round($system.TotalPhysicalMemory/1GB,1);cpu=(Get-CimInstance Win32_Processor).Name;os=[Environment]::OSVersion.ToString();renderer=$Renderer;layout=$Layout;runs=$Runs;profile=$Profile.IsPresent;uncapped=$Uncapped.IsPresent} | ConvertTo-Json | Set-Content "$out/machine.json"
+ [pscustomobject]@{date=(Get-Date).ToString('o');commit=(git -C $repo rev-parse HEAD);logicalCpus=$system.NumberOfLogicalProcessors;memoryGB=[math]::Round($system.TotalPhysicalMemory/1GB,1);cpu=(Get-CimInstance Win32_Processor).Name;os=[Environment]::OSVersion.ToString();renderer=$Renderer;layout=$Layout;runs=$Runs;profile=$Profile.IsPresent;uncapped=$Uncapped.IsPresent} | ConvertTo-Json | Set-Content "$out/machine.json"
 } finally {
  [void][LunarBench]::CloseDesktop($desktop)
  foreach ($name in $envNames) { [Environment]::SetEnvironmentVariable($name,$saved[$name]) }

@@ -412,19 +412,19 @@ describe("startJob and Activity", function()
 
 	local function host_with_owner()
 		local host = HostAPI:new({ iup = fake_iup() })
-		local owner = { name = "Scan Tool" }
+		local owner = { name = "Scan tool" }
 		return host, host:activityStore(), owner
 	end
 
 	it("records a job by itself, with its progress and result", function()
 		local host, store, owner = host_with_owner()
 		assert(host:startJob({
-			argv = { "C:\\tools\\scancli.exe" },
+			argv = { "C:\\tools\\scanner.exe" },
 			process = tool({ '{"v":1,"type":"progress","done":2,"total":4,"message":"Hashing"}\n', RESULT }),
 		}, owner))
 		assert.equals(1, count_entries(store))
 		local item = store:list()[1]
-		assert.equals("Scan Tool", item.title)
+		assert.equals("Scan tool", item.title)
 		drain()
 		assert.equals(2, item.done)
 		assert.equals(4, item.total)

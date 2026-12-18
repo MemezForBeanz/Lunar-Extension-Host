@@ -690,16 +690,16 @@
     }
   },
   "extensions": [
-    "scantool",
-    "buildqueue",
-    "orgb-theme",
-    "devicetool",
-    "logparser",
+    "scan-tool",
+    "build-tool",
+    "org-a-theme",
+    "device-tool",
+    "log-tool",
     "lsp-c",
     "lsp-lua",
-    "orga-theme",
-    "scanchainparser",
-    "timeclock"
+    "org-b-theme",
+    "hardware-tool",
+    "clock-tool"
   ],
   "uncapped": {
     "imgui-all": {

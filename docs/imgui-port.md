@@ -268,7 +268,7 @@ not map keeps its silhouette through a default-usage buffer. With `LUNAR_GPU_TIM
 
 Text is measured the way IUP's Windows driver measures it: a GDI font made with
 `CreateFont(-MulDiv(pt, dpi, 72), ..., bold ? FW_BOLD : FW_NORMAL, ...)` from the face
-`iupGetFontInfo` parses (so "OrgB Graphik Medium, 10" asks GDI for "OrgB Graphik", as IUP
+`iupGetFontInfo` parses (so "Custom Sans Medium, 10" asks GDI for "Custom Sans", as IUP
 did), `GetTextExtentPoint32` per line and `tmHeight` per line. Glyphs come from ImGui's
 atlas but are placed at GDI's character positions (`GetTextExtentExPoint`), so drawn text
 lands where the measurements put it.
@@ -429,7 +429,7 @@ widgets, queues mouse and keyboard input, runs frames and asserts on the draw ca
 ## Fidelity: how it was checked, and what still differs
 
 `scripts/ui_capture.lua` walks every page on both builds (IUP from `main`, ImGui from this
-branch) on a private desktop at 1400x900 with the OrgB org packs. Layout, colours, rounded
+branch) on a private desktop at 1400x900 with the Organization A org packs. Layout, colours, rounded
 cards, toggles, dropbuttons, tab strips, lists, row markers, split panes, the build log and
 the status bar line up page for page; text widths match IUP to the pixel because both
 measure with GDI.
@@ -465,7 +465,7 @@ below that):
 
 | pages | before this branch's widget and glyph work | now |
 |---|---|---|
-| OrgB tool pages (Build Queue, Device, Log Parser, Scan Chain, Scan Tool, Settings) | 0.7-1.6 % | 0.5-1.0 % |
+| Organization A/B tool pages (Build tool, Device tool, Log tool, Hardware tool, Scan tool, Settings) | 0.7-1.6 % | 0.5-1.0 % |
 | the same pages with data loaded | 3.5-7.1 % | 2.2-4.3 % |
 | Lunar Media library pages (LUNAR_MEDIA_DEMO=1) | 13-16 % (no posters drew) | 2.7-5 % |
 | Lunar Media now playing | 9.9 % | 1.1 % |
@@ -516,7 +516,7 @@ as the flat scrollbar's size (IUP registers 15) were found.
   text's first visible line, follows the text with `SYNCFROMCHILD`, and takes the text's
   wheel (`POSY -= notches * 3 * liney`). The range getters and setters lay a pending
   dialog out first, because `IupRefresh` is synchronous on IUP and lazy here. The Log
-  Parser preview runs on it unchanged (`orgb/spec/imgui_resultsview_spec.lua` in the org
+  tool preview runs on it unchanged (`org-a/spec/imgui_resultsview_spec.lua` in the org
   packs runs the real view headless).
 - **`iup.list` with `DROPDOWN=YES`** is the Win32 classic combo box: the sunken edge, the
   17 px raised button with its arrow, the field and the text placement, pixel-matched to
@@ -535,11 +535,11 @@ as the flat scrollbar's size (IUP registers 15) were found.
   the fork's raw media widgets (`flatgrid`, `flatrows`, `flatseek`, `flatsegmented`) are not
   clicked on ImGui alone (the IUP probe cannot see their C callbacks), so later clicks stay
   comparable; `LUNAR_PROBE_RAW=1` clicks them anyway.
-- **Verified end to end**: the OrgB and OrgA org packs' pages give the same callbacks
+- **Verified end to end**: the Organization A and Organization B org packs' pages give the same callbacks
   on both builds, and the Media, Media server and Metadata pages match in layout and clicks
   against a live headless media server (`LunarCLI --headless --require media-server`).
   The remaining probe differences are the dialog frame accounting, inherited-attribute reads
-  (ImGui answers what IUP leaves nil) and the Build Queue's tab-scoped status items, which
+  (ImGui answers what IUP leaves nil) and the Build tool's tab-scoped status items, which
   IUP leaves attached on later pages.
 
 - **Secondary dialogs are native windows** again, as under IUP. A dialog keeps its place at
@@ -571,7 +571,7 @@ as the flat scrollbar's size (IUP registers 15) were found.
 
 November 12 continuation verification: 2,084 host specs passed with the org-pack worktree
 enabled (two environment-dependent skips: TLS tooling and symbolic-link privileges).
-The OrgB pack's 113 specs and OrgA pack's 87 specs passed. The MinGW ImGui build and
+The Organization A pack's 113 specs and Organization B pack's 87 specs passed. The MinGW ImGui build and
 native drawing smoke passed; the native page probe visited all nine organization/settings
 pages with no warning/error records. This probe checked construction/layout, not pixel
 equivalence. `imgui_smoke.lua` now uses the Native backend adapter because the raw C API

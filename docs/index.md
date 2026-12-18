@@ -23,8 +23,8 @@ This site documents the API those extensions are written against.
 
 ## Layers
 
-1. **Native host (`src\c`)** — starts IUP and LuaJIT, registers native modules,
-   and executes the embedded Lua application.
+1. **Native host (`src\c`, `src\cpp`)** — starts Dear ImGui (or legacy IUP) and
+   LuaJIT, registers native modules, and executes the embedded Lua application.
 2. **Lua shell (`src\lua\core`)** — application chrome plus the extension,
    settings, theme, route, status, and lifecycle services documented here.
 3. **Extensions (`plugins\`)** — all workflow-specific UI and behavior.

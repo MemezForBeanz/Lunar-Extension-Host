@@ -135,8 +135,8 @@ describe("MCP protocol and registry", function()
 		local headless = require("core.headless")
 		local opts = assert(headless.parse_args({ "--mcp-stdio", "--mcp-write", "stdio" }))
 		assert.is_true(opts.mcp_stdio); assert.are.same({ stdio = true }, opts.mcp_write)
-		assert.are.same({ hayden = true, ci = true }, assert(headless.parse_args({ "--mcp", "--listen", "127.0.0.1:8470",
-			"--mcp-write", "hayden,ci" })).mcp_write)
+		assert.are.same({ alice = true, ci = true }, assert(headless.parse_args({ "--mcp", "--listen", "127.0.0.1:8470",
+			"--mcp-write", "alice,ci" })).mcp_write)
 		assert.is_nil(headless.parse_args({ "--mcp-stdio", "--mcp-write" }))
 		assert.is_true(assert(headless.parse_args({ "--mcp", "--listen", "127.0.0.1:8470" })).mcp)
 		assert.is_nil(headless.parse_args({ "--mcp" }))

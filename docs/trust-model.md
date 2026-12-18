@@ -77,13 +77,23 @@ Linux), and keep credentials out of `profile.json`.
 
 ### Publishing updates
 
-On Windows, **Install organization pack...** in Settings and Ctrl+P installs a
-pack from a UNC folder or an HTTPS folder. Lunar checks the selected trusted
-pack's optional `update.source` on startup, every six hours, and when a user
-invokes **Check for Updates**. Set a nonnegative integer `version` in the pack's
-`profile.json` and increase it for every release. An omitted version defaults to
-zero. Windows SMB access may require a separate account. **Connect to <server>**
-uses Windows Credential Manager and retries in the user's Windows session.
+On Windows, **Install organization pack...** in Settings and Ctrl+P installs a pack
+from a UNC folder or an HTTPS folder (or an administrator installs it under
+`%ProgramData%\Lunar Extension Host\profiles\`). Lunar can also offer a pack on first
+start: `src/lua/core/lib/OrgSources.lua` holds one encrypted entry per Active Directory
+domain, with the pack's id and source. The key is derived from the domain's SID, which
+every PC joined to it has and which isn't published, so the repository and the program
+show neither the organization nor the address. The entry keeps an address private; it is
+not a credential, and anyone inside the domain can open it. The elevated installer opens
+the entry again itself rather than trusting the request. Make an entry with
+`scripts\seal-org-source.ps1` on a PC of the domain. `"org_pack_auto_install": false` in
+`policy.json` turns the offer off. Once installed and trusted,
+Lunar checks the selected pack's optional `update.source` on startup, every six
+hours, and when a user invokes **Check for Updates**. Set a nonnegative integer
+`version` in the pack's `profile.json` and increase it for every release. An
+omitted version defaults to zero. Windows SMB access may require a separate
+account. **Connect to <server>** uses Windows Credential Manager and retries in
+the user's Windows session.
 
 Publish the ZIP before replacing `pack.json`, and retain versioned ZIPs for
 clients that have already read their metadata. A schema-1 manifest looks like

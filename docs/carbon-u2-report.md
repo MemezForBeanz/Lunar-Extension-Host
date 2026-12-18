@@ -2,9 +2,9 @@
 
 Branch in both repositories: `t3/redesign-carbon-ui`. No pushes.
 Host implementation: `3290c40` (Carbon v11 modes and widget rules).
-Org packs: `8204798` (OrgA Classic references), followed by the OrgB retirement
-compatibility commit on the same branch. The final host commit contains this report
-and documentation reference cleanup.
+Org packs: Organization B Classic theme references updated, followed by the
+Organization A retirement compatibility update on the same branch. The final host
+commit contains this report and documentation reference cleanup.
 
 ## Files
 
@@ -37,8 +37,8 @@ and documentation reference cleanup.
 * `installer/ui.lua`: Carbon light/dark IDs.
 * `Themes/Theme.lua`, `core/main.lua`, `SettingsView.lua`, `StatusBar.lua`,
   `VectorIcon.lua`, `docs/lunar-ui.md`: comment/example reference cleanup only.
-* Org packs `orga/profile.json`, `orga/spec/profile_theme_spec.lua`:
-  Carbon logo IDs and module references. `orgb/profile.json`: legacy retirement also
+* Org packs `org-b/profile.json`, `org-b/spec/profile_theme_spec.lua`:
+  Carbon logo IDs and module references. `org-a/profile.json`: legacy retirement also
   recognizes the migrated White ID.
 
 Theme-neutral draw additions (coordinate with the glass builder):
@@ -58,19 +58,19 @@ Native IUP retains plain full-border fields and its existing switch rendering.
 
 Final normal captures: `D:/lunar-council/rounds/ui1/work/u2/` theme folders (also
 retained under `u2-final/`). 40 PNGs each: carbon_white, carbon_g10, carbon_g90,
-carbon_g100, lunar_dark, lunar_light, orgb_dark. Contact sheets are in `u2/qa/`.
+carbon_g100, lunar_dark, lunar_light, org_a_dark. Contact sheets are in `u2/qa/`.
 The run used only cap-ui.ps1 on private desktops. No app or GUI was launched directly.
-Early development attempts stopped after Scan Chain with the pixel-font path; those
+Early development attempts stopped after Hardware tool with the pixel-font path; those
 attempts were superseded by the complete runs using positive IUP point sizes.
 
 What to inspect on each page (shared rules apply across pages):
 
 | Page / capture | Look at |
 | --- | --- |
-| Build Queue, shot-01 | 40px primary/secondary buttons, right-side run icon, neutral selected labels, blue marker, toolbar underlines |
-| Device Tool, shot-02 | filled Send/Connect, dropdown field treatment, readable response |
-| Log Parser, shot-03 | Run/secondary hierarchy, selected failure, Mono output |
-| Scan Chain, shot-04 | Parse/Copy actions, report font, field boundaries |
+| Build tool, shot-01 | 40px primary/secondary buttons, right-side run icon, neutral selected labels, blue marker, toolbar underlines |
+| Device tool, shot-02 | filled Send/Connect, dropdown field treatment, readable response |
+| Log tool, shot-03 | Run/secondary hierarchy, selected failure, Mono output |
+| Hardware tool, shot-04 | Parse/Copy actions, report font, field boundaries |
 | Media browser, shot-05 collection/filtered/sheet | distinct layer surfaces, selections, content switcher, grid/list controls |
 | Media Home, shot-05 home | primary vs secondary actions on cards |
 | Media ledger, shot-05 ledger | text contrast, selection and table/header surfaces |
@@ -79,8 +79,8 @@ What to inspect on each page (shared rules apply across pages):
 | Sources, shot-07 | server actions, dropdowns and empty-state controls |
 | Media Server, shot-08 | support colors and row actions |
 | Metadata, shot-09 | provider/type fields and search action |
-| Scan Tool, shot-10/11/12 | shared button/field appearance across the existing three pages |
-| Time Clock, shot-13 | account/punch buttons and switches |
+| Scan tool, shot-10/11/12 | shared button/field appearance across the existing three pages |
+| Clock tool, shot-13 | account/punch buttons and switches |
 | Settings, shot-14 | Carbon picker label, switches, field geometry |
 | Palette/split/activity, shot-90..96 | opaque floating surfaces and selection contrast; split-pane layout limits remain |
 
@@ -100,8 +100,8 @@ of every semantic/disabled pair and every page-owned custom surface.
 ## Tests
 
 * Host: **2231 successes, 0 failures, 0 errors, 2 pending**.
-* OrgB: **113 successes, 0 failures, 0 errors, 0 pending**.
-* OrgA: **87 successes, 0 failures, 0 errors, 0 pending**.
+* Organization A: **113 successes, 0 failures, 0 errors, 0 pending**.
+* Organization B: **87 successes, 0 failures, 0 errors, 0 pending**.
 * Pending: TLS fixture needs openssl on PATH; symbolic-link refusal test needs
   symlink privileges. The runtime callback-error test intentionally logs its failure
   fixture while passing. No build was performed.

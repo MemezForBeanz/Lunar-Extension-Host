@@ -82,7 +82,7 @@ The matrix runs IUP and ImGui both extensionless and with all org packs, using
 three fresh processes per configuration with alternating order. All-packs means
 the same ten extensions and nine pages in both hosts. Project/media development
 extensions are outside this org-pack workload. Core runs disable every extension
-and org-profile selection. Pack revision is `6e17cc4`.
+and org-profile selection.
 
 Startup and memory use normal VSync settings. CPU comparisons use separate
 uncapped runs to separate useful work from the 16.7 ms display wait. The baseline
@@ -106,7 +106,7 @@ not separately measured.
 
 - Full host suite: **2,102 successes, zero failures/errors, two environment skips**
   (OpenSSL executable missing from PATH and unavailable symlink privileges).
-- OrgB pack: **113 passing**; OrgA pack: **87 passing**.
+- Organization A pack: **113 passing**; Organization B pack: **87 passing**.
 - Native differential tests cover 160 randomized constrained layout trees, forced
   native/reference paths, cache reuse, normalization, reparenting, repeated command
   setters, font/DPI changes and inherited dependencies.

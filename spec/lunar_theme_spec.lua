@@ -342,7 +342,7 @@ describe("Lunar Light contrast", function()
         local calls = {}
         local dc = setmetatable({}, { __index = function(_, k) return function(_, ...) calls[#calls + 1] = { k, ... } end end })
         local color = Color.parse("200 210 220")
-        Badge.draw(dc, 0, 0, "SCAN", color, font)
+        Badge.draw(dc, 0, 0, "Scan", color, font)
         assert.equal("fill", calls[1][1]); assert.equal(Color.alpha(color, 0.08), calls[1][6])
         assert.equal("rect", calls[2][1]); assert.equal(Color.alpha(color, 0.65), calls[2][6])
         calls = {}

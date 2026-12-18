@@ -26,12 +26,12 @@ describe("imgui dropbutton", function()
 	end)
 
 	it("draws its title and the arrow", function()
-		local b = iup.dropbutton({ TITLE = "OrgB Dark", RASTERSIZE = "180x26" })
+		local b = iup.dropbutton({ TITLE = "Example Dark", RASTERSIZE = "180x26" })
 		iup.Show(iup.dialog({ iup.vbox({ b }), RASTERSIZE = "300x200" }))
 		R.frame()
 		local found, poly = false, false
 		for _, c in ipairs(B.lastFrame()) do
-			if c[1] == "text" and c[7] == "OrgB Dark" then found = true end
+			if c[1] == "text" and c[7] == "Example Dark" then found = true end
 			if c[1] == "poly" then poly = true end
 		end
 		assert.is_true(found)

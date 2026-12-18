@@ -281,14 +281,17 @@ describe("UpdateCheck organization packs", function()
 	end)
 
 	it("checks and stages a known pack at first startup and saves Not now across launches", function()
-		local id, known_source = OrgSources.lookup("orga.example")
+		local id, known_source = "example", [[\\files.example.test\packs\example]]
+		local lookup = OrgSources.lookup
+		finally(function() OrgSources.lookup = lookup end)
+		OrgSources.lookup = function(sid) if sid == "sid" then return id, known_source end end
 		local data, saves, stages, discards = {}, 0, 0, 0
 		local settings = {
 			get = function(_, k) return data[k] end,
 			set = function(_, k, v) data[k] = v; return true end,
 			save = function() saves = saves + 1; return true end,
 		}
-		local opts = { latest = "1.9.8", settings = settings, pack_discovery = { joined_domain = "orga.example" },
+		local opts = { latest = "1.9.8", settings = settings, pack_discovery = { domain_sid = "sid" },
 			pack_api = {
 				check = function(location, installed, _, options, done)
 					assert.equal(known_source, location)
@@ -299,14 +302,14 @@ describe("UpdateCheck organization packs", function()
 				stage = function(result, _, done)
 					assert.equal("known_org", result.install_origin)
 					stages = stages + 1
-					done({ name = "OrgA", path = "pack.zip" })
+					done({ name = "Example", path = "pack.zip" })
 					return {}
 				end,
 				discard = function() discards = discards + 1 end,
 			} }
 		local first, log = setup(opts)
 		first:startup()
-		assert.same({ "OrgA tools are available for this PC. Install them?\n\n"
+		assert.same({ "Example tools are available for this PC. Install them?\n\n"
 			.. "Lunar restarts once after a Windows administrator prompt.", "Install", "Not now" }, log.alarm)
 		assert.equal(1, saves)
 		assert.equal(1, discards)
@@ -320,7 +323,10 @@ describe("UpdateCheck organization packs", function()
 	end)
 
 	it("reports an unreachable known pack in the status tooltip without a startup dialog", function()
-		local check, log = setup({ latest = "1.9.8", pack_discovery = { joined_domain = "orga.example" },
+		local lookup = OrgSources.lookup
+		finally(function() OrgSources.lookup = lookup end)
+		OrgSources.lookup = function() return "example", [[\\files.example.test\packs\example]] end
+		local check, log = setup({ latest = "1.9.8", pack_discovery = { domain_sid = "sid" },
 			pack_api = { check = function(_, _, _, _, done) done({ status = "unavailable", reason = "Share offline" }) end } })
 		check:startup()
 		assert.same({}, log.messages)

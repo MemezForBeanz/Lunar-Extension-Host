@@ -35,9 +35,9 @@ describe("group toolbar switching", function()
 		local order = Order:new{ iup = iup }
 		local groups = Groups:new{ iup = iup, root_strip = root, on_strip_created = function(s) order:install(s) end }
 		order:setGroups(groups)
-		local a = groups:createGroup(root, "OrgB")
-		local b = groups:createGroup(root, "OrgA")
-		local aa, bb = iup.vbox{ TABTITLE = "Log Parser" }, iup.vbox{ TABTITLE = "Scan Tool" }
+		local a = groups:createGroup(root, "Example Org")
+		local b = groups:createGroup(root, "Other Org")
+		local aa, bb = iup.vbox{ TABTITLE = "Log Viewer" }, iup.vbox{ TABTITLE = "Scan tool" }
 		iup.Append(a, aa); iup.Append(b, bb)
 		local strip = iup.flattabs{ TABTYPE = "LEFT", TABSBREADTH = "48" }
 		local view = View.new{ iup = iup, root = root, strip = strip }

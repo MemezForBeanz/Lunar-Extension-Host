@@ -4,7 +4,7 @@
 -- arithmetic. The pixels of an image stay with the provider.
 --
 -- C function -> Lua (same names unless noted):
---   grid_ticks                 Runtime clock (rt.now)
+--   grid_ticks                 Runtime monotonic clock (rt.now)
 --   grid_max / grid_min        U.max / U.min
 --   grid_value                 grid_value
 --   grid_aspect                grid_aspect

@@ -129,7 +129,7 @@ end)
 describe("imgui font strings", function()
 	local Fonts = require("core.imgui.Fonts")
 	local cases = {
-		{ "OrgB Graphik Medium, 10", "OrgB Graphik", 10, false, false },
+		{ "Example Graphik Medium, 10", "Example Graphik", 10, false, false },
 		{ "Segoe UI, Bold 10", "Segoe UI", 10, true, false },
 		{ "Times:BOLD,ITALIC:12", "Times", 12, true, true },
 		{ "Arial, -12", "Arial", -12, false, false },

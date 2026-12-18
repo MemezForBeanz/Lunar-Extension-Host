@@ -5,7 +5,8 @@
 --   Lunar scripts/ui_capture.lua <out_dir> [prefix]
 -- Point %APPDATA% at a scratch folder first so the run leaves real settings alone.
 -- Output is 32-bit BMP (<out_dir>/<prefix>-NN-<tab>.bmp); convert with any tool.
--- A page with a fixture in scripts/ui_fixtures.lua gets a second shot, <tab>-data.
+-- A page with a fixture in scripts/ui_fixtures.lua (or via LUNAR_UI_FIXTURES)
+-- gets a second shot, <tab>-data.
 -- Set LUNAR_CAPTURE_SIZE=680x900 to walk the pages at that window size, not maximized.
 
 local iup = require("iup")
@@ -233,9 +234,9 @@ local SAMPLE_SETS = {
 	  "Fan curve validation", "NVMe hot plug", "Power cap limits", "TPM attestation",
 	  "Thermal throttle", "UEFI variable store", "Watchdog recovery", "BMC failover",
 	  "DIMM population", "USB enumeration", "Option ROM scan", "SMBIOS tables",
-	  "ACPI table checks", "Secure erase", "Sensor calibration", "Redfish conformance" },
+	  "ACPI table checks", "Secure erase", "Sensor calibration", "API conformance" },
 	{ "AmiBcp", "BiosUpdate", "CpuFreq", "CpldTool", "DumpSmbios", "EfiShell", "FwFlash",
-	  "GpioMap", "HpSetup", "IpmiUtil", "LogCollect", "MemTest", "NvramTool", "PcieScan",
+	  "GpioMap", "HostSetup", "IpmiUtil", "LogCollect", "MemTest", "NvramTool", "PcieScan",
 	  "RomBuilder", "SmmDebug", "TpmTool", "UefiPatch", "VpdEdit", "WdtProbe" },
 	{ "Boot order regression", "Fan curve validation", "TPM attestation", "AmiBcp", "RomBuilder" },
 }
@@ -272,34 +273,40 @@ end
 -- that fails on the spot) and the kinds of entry the org packs make through ctx:activity.
 local activity_scene = {}
 
-local function owner_named(host, name)
+local function extension_owners(host)
+	local list = {}
 	for owner, manifest in pairs(host._manifest_by_owner) do
-		if manifest.name == name then return owner end
+		list[#list + 1] = { owner = owner, name = manifest.name or "" }
 	end
+	table.sort(list, function(a, b) return a.name < b.name end)
+	local owners = {}
+	for i, entry in ipairs(list) do owners[i] = entry.owner end
+	return owners
 end
 
 function activity_scene.start(shell)
 	local host = shell.host
+	local owners = extension_owners(host)
+	local function pick(n) return owners[n] or owners[1] end
 	-- A batch file, because the JSON's quotes wouldn't survive a command line.
 	local tool = out_dir .. "/activity-job.cmd"
 	local file = assert(io.open(tool, "w"))
-	file:write("@echo {\"v\":1,\"type\":\"progress\",\"done\":46,\"total\":100,\"message\":\"Uploading 675.30\"}\n")
+	file:write("@echo {\"v\":1,\"type\":\"progress\",\"done\":46,\"total\":100,\"message\":\"Uploading package 1.0\"}\n")
 	file:write("@ping -n 60 127.0.0.1 >nul\n")
 	file:close()
 	activity_scene.job = assert(host:startJob({
 		argv = { "cmd", "/c", (tool:gsub("/", "\\")) },
-		activity = { title = "Scan Tool scan", cancel = true },
-	}, owner_named(host, "Scan Tool")))
+		activity = { title = "Archive upload", cancel = true },
+	}, pick(1)))
 	assert(host:startJob({
 		argv = { "cmd", "/c", "exit 3" }, activity = { title = "Release check" },
-	}, owner_named(host, "Scan Tool Server") or owner_named(host, "Scan Tool")))
+	}, pick(2)))
 	local stop = function() end
-	activity_scene.queue = host:activity({ title = "Build Queue", cancel = stop },
-		owner_named(host, "Build Queue"))
-	activity_scene.queue:progress(3, 12, "Building RomBuilder")
-	activity_scene.flash = host:activity({ title = "Firmware flash" }, owner_named(host, "Device Tool"))
-	activity_scene.flash:progress(55, 100, "device_307.fwpkg")
-	host:activity({ title = "Log Parser" }, owner_named(host, "Log Parser"))
+	activity_scene.queue = host:activity({ title = "Batch build", cancel = stop }, pick(3))
+	activity_scene.queue:progress(3, 12, "Building component 3")
+	activity_scene.flash = host:activity({ title = "Firmware flash" }, pick(4))
+	activity_scene.flash:progress(55, 100, "firmware_1.0.bin")
+	host:activity({ title = "Log analysis" }, pick(5))
 		:finish(true, "12 failures across 4 files in 8.2 s")
 end
 
@@ -467,7 +474,7 @@ iup.MainLoop = function()
 		elseif scene == 10 then
 			shell.activity:open()
 			snap("94-activity-running")
-			shell.activity:_move(2) -- onto the Build Queue row, which offers both actions
+			shell.activity:_move(2) -- onto the second row, which offers both actions
 		elseif scene == 11 then
 			snap_window(shell.activity._dialog, "95-activity")
 			snap("95-activity-over-app")
@@ -708,8 +715,8 @@ iup.MainLoop = function()
 				pages=selected
 			end
 			if os.getenv("LUNAR_CAPTURE_TOOLS_ONLY") then
-				local tools = { ["Build Queue"] = true, ["Device Tool"] = true, ["Log Parser"] = true,
-					["Scan Chain"] = true, ["Scan Tool"] = true, ["Time Clock"] = true }
+				local dev_shell = rawget(_G, "LUNAR_DEV_SHELL")
+				local tools = fixtures.tools_only or (dev_shell and dev_shell.toolPages) or {}
 				local selected = {}
 				for _, page in ipairs(pages) do if tools[page.title] then selected[#selected + 1] = page end end
 				pages = selected

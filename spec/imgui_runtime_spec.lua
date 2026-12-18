@@ -467,12 +467,12 @@ describe("imgui fonts", function()
 	it("finds a font an extension registers by its family and full names", function()
 		local _, _, B = host()
 		local Fonts = require("core.imgui.Fonts")
-		B.font_name_tables["C:/pack/OrgB Graphik-Medium.otf"] = { [1] = "OrgB Graphik Medium", [2] = "Regular", [4] = "OrgB Graphik Medium" }
+		B.font_name_tables["C:/pack/Example Graphik-Medium.otf"] = { [1] = "Example Graphik Medium", [2] = "Regular", [4] = "Example Graphik Medium" }
 		B.font_name_tables["C:/pack/Plex-Bold.otf"] = { [1] = "IBM Plex Sans", [2] = "Bold", [4] = "IBM Plex Sans Bold" }
-		Fonts.register("C:/pack/OrgB Graphik-Medium.otf")
+		Fonts.register("C:/pack/Example Graphik-Medium.otf")
 		Fonts.register("C:/pack/Plex-Bold.otf")
-		local f = Fonts.get("OrgB Graphik Medium, 10")
-		assert.equal("C:/pack/OrgB Graphik-Medium.otf", B.fonts[f.id])
+		local f = Fonts.get("Example Graphik Medium, 10")
+		assert.equal("C:/pack/Example Graphik-Medium.otf", B.fonts[f.id])
 		local b = Fonts.get("IBM Plex Sans, Bold 9")
 		assert.equal("C:/pack/Plex-Bold.otf", B.fonts[b.id])
 	end)

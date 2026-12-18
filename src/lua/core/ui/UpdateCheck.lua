@@ -258,7 +258,7 @@ function UpdateCheck:installPack()
 	local discovery = self._o.pack_discovery
 	local suggested
 	if discovery and not discovery.installed then
-		local _, known = OrgSources.lookup(discovery.joined_domain)
+		local _, known = OrgSources.lookup(discovery.domain_sid)
 		suggested = known
 	end
 	local source = self:_getText("Install organization pack", "UNC or HTTPS source folder", nil, suggested)
@@ -343,7 +343,7 @@ function UpdateCheck:_begin(offer, retry)
 		if not source and o.pack_discovery and (offer or retry or not self._startup_pack_checked) then
 			self._startup_pack_checked = true
 			decision = { installed = o.pack_discovery.installed, policy = o.pack_discovery.policy,
-				joined_domain = o.pack_discovery.joined_domain, requested = offer,
+				domain_sid = o.pack_discovery.domain_sid, requested = offer,
 				declined = o.settings and o.settings:get(DECLINED_PACKS) }
 			candidate = OrgSources.decide(decision)
 			if candidate then source = candidate.source end

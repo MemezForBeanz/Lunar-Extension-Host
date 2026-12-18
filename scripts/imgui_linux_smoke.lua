@@ -22,7 +22,7 @@ local function click(view, pos)
 end
 local loop = iup.MainLoop
 iup.MainLoop = function()
-	local step, shell, groups, root, orgb, micro, expected, page, window = 0
+	local step, shell, groups, root, group_a, group_b, expected, page, window = 0
 	local timer = iup.timer{ time = 100 }
 	function timer:action_cb()
 		step = step + 1
@@ -31,22 +31,22 @@ iup.MainLoop = function()
 				shell = assert(rawget(_G, "LUNAR_DEV_SHELL")); groups = shell.groups(); root = groups:rootStrip()
 				for _, child in ipairs(groups:_children(root)) do
 					local record = groups:groupOf(child)
-					if record then
-						if record.name:lower():find("orgb") then orgb = child end
-						if record.name:lower():find("micro") then micro = child end
+					if record and #groups:_children(child) > 0 then
+						if not group_a then group_a = child
+						elseif not group_b then group_b = child end
 					end
 				end
-				assert(orgb and micro, "OrgB and OrgA packs required")
-				groups:setToolbar(orgb, "left"); groups:setToolbar(micro, "left")
-				groups:setCollapsed(orgb, false); groups:setCollapsed(micro, false)
+				assert(group_a and group_b, "at least two organization packs required")
+				groups:setToolbar(group_a, "left"); groups:setToolbar(group_b, "left")
+				groups:setCollapsed(group_a, false); groups:setCollapsed(group_b, false)
 			elseif step >= 12 and step <= 24 then
 				if expected then assert(iup.GetAttributeHandle(root, "VALUE_HANDLE") == expected, "group identity changed") end
-				expected = step % 2 == 0 and orgb or micro
+				expected = step % 2 == 0 and group_a or group_b
 				click(shell.rail:widget(), groups:_posOf(expected))
 			elseif step == 26 then
-				groups:setCollapsed(orgb, true); assert(groups:isCollapsed(orgb))
-				groups:setCollapsed(orgb, false); assert(not groups:isCollapsed(orgb))
-				page = assert(groups:_children(orgb)[1]); window = assert(shell.tab_windows:open(page))
+				groups:setCollapsed(group_a, true); assert(groups:isCollapsed(group_a))
+				groups:setCollapsed(group_a, false); assert(not groups:isCollapsed(group_a))
+				page = assert(groups:_children(group_a)[1]); window = assert(shell.tab_windows:open(page))
 			elseif step == 29 then
 				assert(iup.GetParent(page) == window.root)
 				local id = assert(E.state(window.dialog).data.win)
@@ -54,15 +54,15 @@ iup.MainLoop = function()
 				R.backend().screenshot(outdir .. "/linux-extension.bmp", 0, 0, 0, 0, id)
 				R.redraw()
 			elseif step == 32 then
-				shell.tab_windows:restore(window); assert(iup.GetParent(page) == orgb)
-				window = assert(shell.tab_windows:open(micro))
+				shell.tab_windows:restore(window); assert(iup.GetParent(page) == group_a)
+				window = assert(shell.tab_windows:open(group_b))
 			elseif step == 35 then
-				assert(iup.GetParent(micro) == window.root)
+				assert(iup.GetParent(group_b) == window.root)
 				R.backend().screenshot(outdir .. "/linux-group.bmp", 0, 0, 0, 0, assert(E.state(window.dialog).data.win))
 				R.redraw()
 			elseif step == 38 then
 				shell.tab_windows:restore(window)
-				assert(iup.GetParent(micro) == root and #shell.tab_windows.windows == 0)
+				assert(iup.GetParent(group_b) == root and #shell.tab_windows.windows == 0)
 				R.backend().screenshot(outdir .. "/linux-shell.bmp")
 				R.redraw()
 			elseif step == 40 then

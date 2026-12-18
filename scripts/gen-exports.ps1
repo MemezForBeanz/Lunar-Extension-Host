@@ -5,7 +5,7 @@
 .DESCRIPTION
     The host exports symbols for two runtime consumers:
 
-      1. Loadable extension C modules (an extension's native/<name>.dll), which
+      1. Loadable extension C modules (an extension''s native/<name>.dll), which
          bind the statically-linked Lua C API at load time.
       2. LuaJIT FFI code in the app, which resolves symbols out of the running exe
          via ffi.C (VectorIcon.lua needs nsvg*, IupFFI.lua needs Iup*).
@@ -83,7 +83,7 @@ $header = @(
     ';; GENERATED FILE -- do not edit by hand. Regenerate with scripts/gen-exports.ps1.'
     ';;'
     ';; The host exports symbols for two runtime consumers:'
-    ';;   1. Loadable extension C modules (an extension's native/<name>.dll), which'
+    ';;   1. Loadable extension C modules (an extension''s native/<name>.dll), which'
     ';;      bind the statically-linked Lua C API at load time.'
     ';;   2. LuaJIT FFI code in the app itself, which resolves symbols out of the'
     ';;      running exe via ffi.C -- src/lua/core/ui/VectorIcon.lua needs nsvg*, and'

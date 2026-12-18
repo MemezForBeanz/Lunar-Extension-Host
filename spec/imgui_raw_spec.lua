@@ -101,7 +101,7 @@ describe("ImGui raw widgets", function()
 		local w = raw.flatrows(); iup.SetAttribute(w, "COUNT", 1); iup.SetAttribute(w, "ROWHEIGHT", 46)
 		raw.bindrows(w, { value = function(_, field)
 			asked[field] = true
-			return ({ TITLE = "Title", SECONDARY = "where", BADGES = "Hub|SCAN" })[field]
+			return ({ TITLE = "Title", SECONDARY = "where", BADGES = "Hub|Scan" })[field]
 		end })
 		local st = Element.state(w); st.x, st.y, st.w, st.h = 0, 0, 300, 92
 		local fake = setmetatable({ text = function(_, s, x) texts[s] = x end }, { __index = function() return function() end end })
@@ -112,7 +112,7 @@ describe("ImGui raw widgets", function()
 		iup.SetAttribute(w, "BADGES", "YES"); texts = {}
 		draw(w, st, fake, rt)
 		assert.equals(texts.Title, texts.Hub)
-		assert.is_true(texts.Hub < texts.SCAN and texts.SCAN < texts.where)
+		assert.is_true(texts.Hub < texts.Scan and texts.Scan < texts.where)
 		-- a list of single lines has no room for them
 		iup.SetAttribute(w, "ROWHEIGHT", 32); texts = {}
 		draw(w, st, fake, rt)

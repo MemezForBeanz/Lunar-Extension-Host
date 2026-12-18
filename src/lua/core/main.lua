@@ -142,14 +142,14 @@ do
 	-- A broken profile install must never stop the app from starting.
 	-- LUNAR_PROFILE=<id> picks a profile by hand, but only in a dev build: an
 	-- installed build never lets an environment variable choose its org.
-	local joined_domain = platform.joined_domain()
+	local joined_domain, domain_sid = platform.joined_domain()
 	local ok, profile, info = pcall(OrgProfile.resolve, {
 		dev_select = DEV_BUILD and os.getenv("LUNAR_PROFILE") or nil,
 		user_select = saved_pack_pick(),
 		domain = joined_domain,
 	})
 	if ok then
-		info.joined_domain = joined_domain
+		info.domain_sid = domain_sid
 		ORG_PROFILE, ORG_INFO = profile, info
 	else
 		ORG_INFO = { reason = "error", errors = { tostring(profile) }, warnings = {}, available = {} }
@@ -160,7 +160,7 @@ local ORG_PROFILES = ORG_PROFILE and (ORG_PROFILE.profiles or { ORG_PROFILE }) o
 
 -- The same in every org: an org shows up as its tool group, not a rename.
 local APP_TITLE = "Lunar Extension Host"
-local APP_VERSION = "1.9.3"
+local APP_VERSION = "1.9.4"
 -- Application install directory: the folder containing the executable, provided by
 -- the C host as the LUNAR_EXE_DIR global. Stable regardless of the process working
 -- directory, so bundled resources like plugins/ resolve reliably (see exe_dir_or_fail).
@@ -439,7 +439,7 @@ local update_check = UpdateCheck.new({
 	pack_discovery = platform.is_windows and ORG_INFO.reason ~= "dev-all" and ORG_INFO.reason ~= "error" and {
 		installed = ORG_INFO.machine_installed,
 		policy = ORG_INFO.policy,
-		joined_domain = ORG_INFO.joined_domain,
+		domain_sid = ORG_INFO.domain_sid,
 	},
 	settings = settings_mgr,
 	installed = function()
@@ -1582,7 +1582,6 @@ if rawget(_G, "LUNAR_DEV_SHELL") then _G.LUNAR_DEV_SHELL.code = code_workbench e
 
 -- Rebuild the saved arrangement now that every extension tab and the host's own
 -- Settings tab are in the strip, and while the pages are still unmapped.
-require("core.lib.OrgGroupMigration").migrate(settings_mgr:get("tab_groups"), ORG_PROFILES)
 tab_groups:restore()
 pane_grid:sync()
 host:syncScrollHosts()

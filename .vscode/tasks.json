@@ -292,7 +292,6 @@
                 "ui_capture.lua",
                 "ui_demo.lua",
                 "ui_fixtures.lua",
-                "ui_fixtures_net.lua",
                 "win32_overlay_probe.lua"
             ]
         },
