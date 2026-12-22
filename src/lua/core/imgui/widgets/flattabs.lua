@@ -583,6 +583,7 @@ end
 M._see_through = see_through
 
 -- The pages: the current one, or both during a page transition.
+local paintTransition
 local function paintChildren(el, st, d, kids, R)
 	local tr = st.data.page_tr
 	if tr and (tr.to ~= current(el) or not Element.state(tr.from) or not Element.state(tr.to)) then
@@ -594,6 +595,9 @@ local function paintChildren(el, st, d, kids, R)
 		for i = 1, #kids do R.paint(kids[i], d) end
 		return
 	end
+	paintTransition(el, st, d, kids, R, tr, p)
+end
+function paintTransition(el, st, d, kids, R, tr, p)
 	local x, y, w, h = clientRect(el, st)
 	local ctx = PageTransitions.context(tr.spec, w, h, tr.forward)
 	-- the arriving page settles over the last frames (PageTransitions.at)

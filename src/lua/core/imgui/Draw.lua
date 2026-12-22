@@ -25,16 +25,19 @@ M.DC = DC
 -- Recordings can outlive both an image mutation and the upload cache entry.
 -- Retain only the texture IDs they actually reference, releasing them on explicit
 -- snapshot release or GC. This also makes byte-budget eviction safe mid-frame.
+local function release_when_collected(pins)
+	local token = newproxy(true)
+	getmetatable(token).__gc = function()
+		for tex in pairs(pins) do pcall(pins[tex].texture_free, tex); pins[tex] = nil end
+	end
+	return token
+end
 local function retain_recording(rec, B, op, id)
 	if not IMAGE_OPS[op] or not B.texture_retain then return end
 	local pins = rec._textures
 	if not pins then
 		pins = {}; rec._textures = pins
-		local token = newproxy(true)
-		getmetatable(token).__gc = function()
-			for tex in pairs(pins) do pcall(B.texture_free, tex); pins[tex] = nil end
-		end
-		rec._texture_guard = token
+		rec._texture_guard = release_when_collected(pins)
 	end
 	if not pins[id] and B.texture_retain(id) then pins[id] = B end
 end
@@ -246,6 +249,7 @@ end
 
 local wrap_cache = {}
 local wrap_count = 0
+local wrap_generation = nil -- a font's widths change with the DPI and the backend
 
 local function split_lines(text)
 	local lines = {}
@@ -264,6 +268,8 @@ end
 --- Word-wrap `text` to `width` the way IUP's DT_WORDBREAK does: break at spaces, and
 -- break a single word that does not fit at character boundaries.
 function M.wrap(font, text, width)
+	local generation = Fonts.generation()
+	if generation ~= wrap_generation then wrap_cache, wrap_count, wrap_generation = {}, 0, generation end
 	local key = font.str .. "\0" .. width .. "\0" .. text
 	local hit = wrap_cache[key]
 	if hit then return hit end

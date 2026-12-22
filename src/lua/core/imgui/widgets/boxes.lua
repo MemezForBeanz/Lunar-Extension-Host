@@ -126,6 +126,16 @@ local function alignment(st, vertical)
 	return 0
 end
 
+-- What each of the items with the expand bit `flag` gets of `room`.
+local function share(items, flag, room)
+	local count = 0
+	for _, c in ipairs(items) do
+		if band(STATE[c].expand or 0, flag) ~= 0 then count = count + 1 end
+	end
+	if count == 0 then return 0 end
+	return max(0, floor(room / count))
+end
+
 local function box_place(vertical)
 	local ONE = vertical and E.H1 or E.W1
 	local ZERO = vertical and E.H0 or E.W0
@@ -156,17 +166,9 @@ local function box_place(vertical)
 			end
 		else
 			local e = st.expand or 0
-			local function empty(flag)
-				local count = 0
-				for _, c in ipairs(items) do
-					if band(STATE[c].expand or 0, flag) ~= 0 then count = count + 1 end
-				end
-				if count == 0 then return 0 end
-				return max(0, floor((current - total) / count))
-			end
 			-- W1: a real EXPAND inside; W0 only: just IupFills
-			if band(e, ONE) ~= 0 then empty1 = empty(ONE)
-			elseif band(e, ZERO) ~= 0 then empty0 = empty(ZERO) end
+			if band(e, ONE) ~= 0 then empty1 = share(items, ONE, current - total)
+			elseif band(e, ZERO) ~= 0 then empty0 = share(items, ZERO, current - total) end
 			if L.shrink() then deficit = total - current end
 			if deficit > 0 then
 				for _, c in ipairs(items) do

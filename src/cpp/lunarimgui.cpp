@@ -39,7 +39,6 @@
 #include <d3d11.h>
 #include <d3d11_1.h>
 #include <dxgi.h>
-#include <d3dcompiler.h>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -66,6 +65,7 @@ extern "C" {
 #include "lunarimgui_gdifont.h"
 #include "lunar_texture_backup.h"
 #include "lunar_glass_draw.h"
+#include "lunar_shaders.h"
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
 #ifndef WM_DPICHANGED
@@ -972,6 +972,7 @@ void ensure_imgui() {
     const char *glyphs = getenv("LUNAR_GLYPHS");
     if (!glyphs || strcmp(glyphs, "stb") != 0)
         io.Fonts->SetFontLoader(lunarimgui_gdi_font_loader());
+    io.Fonts->TexMinHeight = 512;   /* every start outgrew 128 and 256 and copied the atlas each time */
     io.IniFilename = nullptr; io.LogFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
     io.DisplaySize = ImVec2(1280, 800);
@@ -995,6 +996,64 @@ bool create_target() {
     return SUCCEEDED(hr);
 }
 
+/* A flip-model swap chain for `hwnd`, or the blit model before Windows 10. */
+IDXGISwapChain *create_swap_chain(ID3D11Device *device, HWND hwnd, HRESULT *why = nullptr) {
+    IDXGIDevice *dxgi = nullptr; IDXGIAdapter *adapter = nullptr; IDXGIFactory *factory = nullptr;
+    IDXGISwapChain *swap = nullptr;
+    bool ok = SUCCEEDED(device->QueryInterface(__uuidof(IDXGIDevice), (void**)&dxgi)) && dxgi &&
+        SUCCEEDED(dxgi->GetAdapter(&adapter)) && adapter &&
+        SUCCEEDED(adapter->GetParent(__uuidof(IDXGIFactory), (void**)&factory)) && factory;
+    if (ok) {
+        DXGI_SWAP_CHAIN_DESC sd = {};
+        sd.BufferCount = 2; sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.OutputWindow = hwnd;
+        sd.SampleDesc.Count = 1; sd.Windowed = TRUE; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        if (FAILED(factory->CreateSwapChain(device, &sd, &swap))) {
+            sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD; sd.BufferCount = 1;
+            HRESULT hr = factory->CreateSwapChain(device, &sd, &swap);
+            if (FAILED(hr)) swap = nullptr;
+            if (why) *why = hr;
+        }
+        /* Alt+Enter is the app's to handle, not DXGI's */
+        if (swap) factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+    }
+    if (factory) factory->Release();
+    if (adapter) adapter->Release();
+    if (dxgi) dxgi->Release();
+    return swap;
+}
+
+HRESULT create_d3d_device(D3D_DRIVER_TYPE driver, ID3D11Device **device, ID3D11DeviceContext **ctx) {
+    const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
+    return D3D11CreateDevice(nullptr, driver, nullptr, 0, levels, 3, D3D11_SDK_VERSION, device, nullptr, ctx);
+}
+
+/* The hardware device, made on a thread of its own while the app starts: the driver takes
+   100 ms and more, and needs no window. The first create_device(hardware) takes it. */
+struct { HANDLE thread; ID3D11Device *device; ID3D11DeviceContext *ctx; } prewarm;
+
+DWORD WINAPI prewarm_main(LPVOID) {
+    if (FAILED(create_d3d_device(D3D_DRIVER_TYPE_HARDWARE, &prewarm.device, &prewarm.ctx))) {
+        prewarm.device = nullptr; prewarm.ctx = nullptr;
+    }
+    return 0;
+}
+
+bool prewarm_take(ID3D11Device **device, ID3D11DeviceContext **ctx) {
+    if (!prewarm.thread) return false;
+    WaitForSingleObject(prewarm.thread, INFINITE);
+    CloseHandle(prewarm.thread); prewarm.thread = nullptr;
+    *device = prewarm.device; *ctx = prewarm.ctx;
+    prewarm.device = nullptr; prewarm.ctx = nullptr;
+    return *device != nullptr;
+}
+
+/* Unused (WARP is chosen, or no window opened). The thread must end before the process does. */
+void prewarm_discard() {
+    ID3D11Device *device; ID3D11DeviceContext *ctx;
+    if (prewarm_take(&device, &ctx)) { ctx->Release(); device->Release(); }
+}
+
 bool create_device(D3D_DRIVER_TYPE driver) {
 #ifdef LUNAR_DEV_BUILD
     // Deterministic integration fault injection, absent from packaged builds.
@@ -1006,25 +1065,12 @@ bool create_device(D3D_DRIVER_TYPE driver) {
         g.renderer_error = "injected_device_creation_failure"; return false;
     }
 #endif
-    DXGI_SWAP_CHAIN_DESC sd = {};
-    sd.BufferCount = 2;
-    sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    sd.OutputWindow = g.hwnd;
-    sd.SampleDesc.Count = 1;
-    sd.Windowed = TRUE;
-    sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-    const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0 };
-    D3D_FEATURE_LEVEL got;
-    HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, driver, nullptr, 0, levels, 3, D3D11_SDK_VERSION,
-        &sd, &g.swap, &g.device, &got, &g.ctx);
-    if (FAILED(hr)) {   /* before Windows 10: the blit model */
-        if (g.swap) { g.swap->Release(); g.swap = nullptr; }
-        if (g.ctx) { g.ctx->Release(); g.ctx = nullptr; }
-        if (g.device) { g.device->Release(); g.device = nullptr; }
-        sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD; sd.BufferCount = 1;
-        hr = D3D11CreateDeviceAndSwapChain(nullptr, driver, nullptr, 0, levels, 3, D3D11_SDK_VERSION,
-            &sd, &g.swap, &g.device, &got, &g.ctx);
+    HRESULT hr = S_OK;
+    if (driver != D3D_DRIVER_TYPE_HARDWARE || !prewarm_take(&g.device, &g.ctx))
+        hr = create_d3d_device(driver, &g.device, &g.ctx);
+    if (SUCCEEDED(hr)) {
+        g.swap = create_swap_chain(g.device, g.hwnd, &hr);
+        if (!g.swap && SUCCEEDED(hr)) hr = E_FAIL;
     }
     if (FAILED(hr)) {
         char error[32]; sprintf_s(error, "0x%08lX", (unsigned long)hr);
@@ -1033,11 +1079,6 @@ bool create_device(D3D_DRIVER_TYPE driver) {
         if (g.ctx) { g.ctx->Release(); g.ctx = nullptr; }
         if (g.device) { g.device->Release(); g.device = nullptr; }
         return false;
-    }
-    /* Alt+Enter is the app's to handle, not DXGI's */
-    IDXGIFactory *factory = nullptr;
-    if (SUCCEEDED(g.swap->GetParent(__uuidof(IDXGIFactory), (void**)&factory)) && factory) {
-        factory->MakeWindowAssociation(g.hwnd, DXGI_MWA_NO_ALT_ENTER); factory->Release();
     }
     g.warp = driver == D3D_DRIVER_TYPE_WARP;
     if (!create_target()) {
@@ -1225,26 +1266,7 @@ bool restore_renderer(bool reset) {
 
 bool popup_swap_create(Popup *p) {
     if (!p || !p->hwnd || !g.device) return false;
-    IDXGIDevice *dxgi = nullptr; IDXGIAdapter *adapter = nullptr; IDXGIFactory *factory = nullptr;
-    IDXGISwapChain *swap = nullptr;
-    bool ok = SUCCEEDED(g.device->QueryInterface(__uuidof(IDXGIDevice), (void**)&dxgi)) && dxgi &&
-        SUCCEEDED(dxgi->GetAdapter(&adapter)) && adapter &&
-        SUCCEEDED(adapter->GetParent(__uuidof(IDXGIFactory), (void**)&factory)) && factory;
-    if (ok) {
-        DXGI_SWAP_CHAIN_DESC sd = {};
-        sd.BufferCount = 2; sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.OutputWindow = p->hwnd;
-        sd.SampleDesc.Count = 1; sd.Windowed = TRUE; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-        if (FAILED(factory->CreateSwapChain(g.device, &sd, &swap))) {
-            sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD; sd.BufferCount = 1;
-            if (FAILED(factory->CreateSwapChain(g.device, &sd, &swap))) swap = nullptr;
-        }
-        if (swap) factory->MakeWindowAssociation(p->hwnd, DXGI_MWA_NO_ALT_ENTER);
-    }
-    if (factory) factory->Release();
-    if (adapter) adapter->Release();
-    if (dxgi) dxgi->Release();
-    p->swap = swap;
+    p->swap = create_swap_chain(g.device, p->hwnd);
     return p->swap != nullptr;
 }
 
@@ -1589,7 +1611,8 @@ bool draw_text_gdi(ImDrawList *dl, int face, int gid, float px, float x, float y
     for (size_t k = 0; k < line->cps.size(); k++) {
         unsigned int c = line->cps[k];
         if (c == '\n' || c == '\r' || c == '\t') continue;
-        const ImFontGlyph *glyph = baked->FindGlyph((ImWchar)c);
+        /* ImWchar has 16 bits: a character past them would come out as some other one */
+        const ImFontGlyph *glyph = baked->FindGlyph(c > 0xFFFF ? (ImWchar)0xFFFD : (ImWchar)c);
         if (!glyph || !glyph->Visible) continue;
         float pen = x + line->xs[k];
         float x1 = pen + glyph->X0 * scale, x2 = pen + glyph->X1 * scale;
@@ -1708,7 +1731,8 @@ int l_now(lua_State *L) {
 
 int l_wait(lua_State *L) {
     double t = luaL_optnumber(L, 1, 0.016);
-    DWORD ms = t < 0 ? INFINITE : (DWORD)std::max(0.0, t * 1000.0);
+    /* rounded up: rounding down made the last part of a millisecond before a timer a busy loop */
+    DWORD ms = t < 0 ? INFINITE : (DWORD)std::ceil(std::max(0.0, t * 1000.0));
     /* true when a message woke the wait, false when it timed out */
     DWORD r = MsgWaitForMultipleObjectsEx(0, nullptr, ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     lua_pushboolean(L, r == WAIT_OBJECT_0);
@@ -3521,6 +3545,15 @@ const luaL_Reg api[] = {
     {nullptr, nullptr}};
 
 } // namespace
+
+/* Called first thing in main(), when this run is going to open a window. */
+extern "C" void lunar_ui_prewarm(void) {
+    char want[16] = "";
+    GetEnvironmentVariableA("LUNAR_RENDERER", want, sizeof(want));
+    if (prewarm.thread || !_stricmp(want, "warp")) return;
+    prewarm.thread = CreateThread(nullptr, 0, prewarm_main, nullptr, 0, nullptr);
+    if (prewarm.thread) atexit(prewarm_discard);
+}
 
 extern "C" int luaopen_lunarimgui(lua_State *L) {
     ensure_imgui();

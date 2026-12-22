@@ -4,6 +4,7 @@
 -- Positions are byte offsets (SC_CP_UTF8); lines are zero-based.
 -- @module core.imgui.scintilla.document
 local bit = require("bit")
+local Bytes = require("core.platform.bytes")
 local bor, band = bit.bor, bit.band
 
 local M = {}
@@ -37,7 +38,7 @@ function M.new()
 		actions = { [0] = { at = START } }, current = 0, max_action = 0, save_point = 0,
 		undo_depth = 0, collecting = true,
 		-- styling (one byte per byte of text) and the lexer that fills it
-		styles = {}, end_styled = 0, styling_pos = 0,
+		styles = Bytes.array(64), styles_room = 64, end_styled = 0, styling_pos = 0,
 		style_clock = 0, lexer = "", lexer_id = 0, keywords = {}, properties = {},
 		marks = {}, next_mark = 0,
 		indicators = {}, annotations = {}, annotation_style = {},
@@ -314,13 +315,7 @@ local function splice(self, pos, removed, s)
 	local text, starts = self.text, self.starts
 	local old_len, added = #text, #s
 	local delta = added - removed
-	if delta > 0 then
-		for i = old_len - 1, pos + removed, -1 do self.styles[i + delta] = self.styles[i] end
-	elseif delta < 0 then
-		for i = pos + removed, old_len - 1 do self.styles[i + delta] = self.styles[i] end
-		for i = old_len + delta, old_len - 1 do self.styles[i] = nil end
-	end
-	for i = pos, pos + added - 1 do self.styles[i] = nil end
+	self.styles, self.styles_room = Bytes.splice(self.styles, self.styles_room, old_len, pos, removed, added)
 	self.revision = (self.revision or 0) + 1
 
 	text = text:sub(1, pos) .. s .. text:sub(pos + removed + 1)
@@ -641,7 +636,7 @@ end
 
 function Doc:style_at(pos)
 	if pos < 0 or pos >= #self.text then return 0 end
-	return self.styles[pos] or 0
+	return self.styles[pos]
 end
 
 local function style_changed(self, pos, len)
@@ -659,7 +654,7 @@ end
 function Doc:set_style_for(len, style)
 	local pos = self.styling_pos
 	len = math.max(0, math.min(len, #self.text - pos))
-	for i = pos, pos + len - 1 do self.styles[i] = band(style, 0xFF) end
+	Bytes.fill(self.styles, pos, len, band(style, 0xFF))
 	self.styling_pos = pos + len
 	self.end_styled = self.styling_pos
 	if len > 0 then style_changed(self, pos, len) end
@@ -667,7 +662,7 @@ end
 
 --- SCI_CLEARDOCUMENTSTYLE.
 function Doc:clear_style()
-	self.styles = {}
+	Bytes.fill(self.styles, 0, #self.text, 0)
 	self.end_styled = 0
 	style_changed(self, 0, #self.text)
 end
@@ -723,7 +718,7 @@ local function lex(self, target)
 			b = select(2, text:find("^%d+%.?%d*", pos)); style = 4
 		end
 		if b then
-			for i = pos - 1, b - 1 do styles[i] = style end
+			Bytes.fill(styles, pos - 1, b - pos + 1, style)
 			pos = b + 1
 		else
 			styles[pos - 1] = 0
@@ -739,7 +734,7 @@ function Doc:ensure_styled_to(pos)
 	if self.end_styled >= pos then return end
 	if self.lexer == "" then return end -- the container styles (SCN_STYLENEEDED)
 	if self.lexer == "null" then
-		for i = self.end_styled, #self.text - 1 do self.styles[i] = nil end
+		Bytes.fill(self.styles, self.end_styled, #self.text - self.end_styled, 0)
 		self.end_styled = #self.text
 		return
 	end

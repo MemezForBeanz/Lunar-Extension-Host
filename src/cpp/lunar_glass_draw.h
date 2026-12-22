@@ -9,6 +9,7 @@
 #include "imgui_internal.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace lunar_glass {
 
@@ -20,13 +21,29 @@ const int FINE_ARC = 1 << 12;
 const float FINE_ARC_ERROR = 0.10f;
 /* For its lifetime, `dl`'s arcs at FINE_ARC_ERROR (when that is finer than the style's). */
 struct FineArcs {
-    ImDrawListSharedData *d = nullptr; float saved = 0;
+    /* what SetCircleTessellationMaxError derives from the error: 63 acosf calls each way, so
+       the fine set is computed once and both are swapped in by copy */
+    struct Set {
+        float error, cutoff; decltype(ImDrawListSharedData::CircleSegmentCounts) counts;
+        void take(const ImDrawListSharedData *from) {
+            error = from->CircleTessellationMaxError; cutoff = from->ArcFastRadiusCutoff;
+            memcpy(counts, from->CircleSegmentCounts, sizeof(counts));
+        }
+        void put(ImDrawListSharedData *to) const {
+            to->CircleTessellationMaxError = error; to->ArcFastRadiusCutoff = cutoff;
+            memcpy(to->CircleSegmentCounts, counts, sizeof(counts));
+        }
+    };
+    ImDrawListSharedData *d = nullptr; Set saved;
     FineArcs(ImDrawList *dl, bool on) {
         if (!on || !dl || !dl->_Data || dl->_Data->CircleTessellationMaxError <= FINE_ARC_ERROR) return;
-        d = dl->_Data; saved = d->CircleTessellationMaxError;
+        d = dl->_Data; saved.take(d);
+        static Set fine; static bool have_fine = false;
+        if (have_fine) { fine.put(d); return; }
         d->SetCircleTessellationMaxError(FINE_ARC_ERROR);
+        fine.take(d); have_fine = true;
     }
-    ~FineArcs() { if (d) d->SetCircleTessellationMaxError(saved); }
+    ~FineArcs() { if (d) saved.put(d); }
     FineArcs(const FineArcs &) = delete; FineArcs &operator=(const FineArcs &) = delete;
 };
 

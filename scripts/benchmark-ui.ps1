@@ -1,6 +1,6 @@
-param([int]$Runs = 5, [string]$OutputDir = 'build/ui-benchmark', [switch]$Profile, [switch]$Uncapped,
+param([int]$Runs = 5, [string]$OutputDir = 'build/ui-benchmark', [ValidateSet('','startup','spans', 'idle', 'frames')][string]$Profile='', [switch]$Uncapped,
  [switch]$IdleOnly, [int]$IdleMs = 2000, [int]$WarmupMs = 2000, [switch]$SkipNetworkProbes,
- [string]$OrgPacksDir = '',
+ [string]$OrgPacksDir = '', [string]$Exe = '', [ValidateSet('iup','imgui')][string[]]$Backends=@('iup','imgui'), [ValidateSet('none','all')][string[]]$Modes=@('none','all'),
  [ValidateSet('warp','auto','hardware')][string]$Renderer='warp',
  [ValidateSet('auto','lua','native')][string]$Layout='auto')
 $ErrorActionPreference = 'Stop'
@@ -35,15 +35,15 @@ try {
  $env:LUNAR_CAPTURE_CLIENT='1'; $env:LUNAR_DEV_EXTENSIONS='0'
  $env:LUNAR_RENDERER=$Renderer; $env:LUNAR_GLYPHS='gdi'; $env:LUNAR_LAYOUT=$Layout
  $env:LUNAR_VSYNC = $(if ($Uncapped) {'0'} else {'1'})
- $env:LUNAR_BENCH_PROFILE = $(if ($Profile) {'1'} else {'0'})
+ $env:LUNAR_BENCH_PROFILE = $(if ($Profile) {$Profile} else {'0'})
  $env:LUNAR_BENCH_IDLE_ONLY = $(if ($IdleOnly) {'1'} else {'0'})
  $env:LUNAR_BENCH_IDLE_MS="$IdleMs"; $env:LUNAR_BENCH_WARMUP_MS="$WarmupMs"
  $env:LUNAR_BENCH_SKIP_PROBES = $(if ($SkipNetworkProbes) {'1'} else {'0'})
  for ($run=1; $run -le $Runs; $run++) {
   # Alternate backend order on every repeat to reduce cache/order bias.
-  $backends = $(if ($run % 2) { @('iup','imgui') } else { @('imgui','iup') })
-  $modes = $(if ($run % 2) { @('none','all') } else { @('all','none') })
-  foreach ($mode in $modes) { foreach ($backend in $backends) {
+  $order = @($Backends); if ($run % 2 -eq 0) { [array]::Reverse($order) }
+  $modeOrder = @($Modes); if ($run % 2 -eq 0) { [array]::Reverse($modeOrder) }
+  foreach ($mode in $modeOrder) { foreach ($backend in $order) {
    $dir=Join-Path $out "$backend-$mode-$run"
    if (Test-Path -LiteralPath $dir) { throw "Refusing to reuse benchmark directory: $dir" }
    New-Item -ItemType Directory -Force "$dir/appdata/Lunar Extension Host" | Out-Null
@@ -52,19 +52,19 @@ try {
    $env:LUNAR_PROFILE = $(if ($mode -eq 'all') {'*'} else {''})
    $env:LUNAR_BENCH_MODE=$mode
    $build = $(if ($backend -eq 'iup') {'iup-bench'} else {'win'})
-   $exe=Join-Path $repo "build/$build/bin/Lunar.exe"
+   $app=$(if ($Exe) {[IO.Path]::GetFullPath((Join-Path $repo $Exe))} else {Join-Path $repo "build/$build/bin/Lunar.exe"})
    $si=New-Object LunarBench+SI; $si.cb=[Runtime.InteropServices.Marshal]::SizeOf($si); $si.desktop=$desktopName
    $pi=New-Object LunarBench+PI
-   $cmd=New-Object Text.StringBuilder ('"'+$exe+'" "'+$PSScriptRoot+'\ui_benchmark.lua" "'+$dir+'"')
+   $cmd=New-Object Text.StringBuilder ('"'+$app+'" "'+$PSScriptRoot+'\ui_benchmark.lua" "'+$dir+'"')
    $env:LUNAR_BENCH_LAUNCH_QPC=([Diagnostics.Stopwatch]::GetTimestamp()/[double][Diagnostics.Stopwatch]::Frequency).ToString('R',[Globalization.CultureInfo]::InvariantCulture)
-   if (-not [LunarBench]::CreateProcessW([NullString]::Value,$cmd,[IntPtr]::Zero,[IntPtr]::Zero,$false,0,[IntPtr]::Zero,$repo,[ref]$si,[ref]$pi)) { throw "CreateProcess failed for $exe" }
+   if (-not [LunarBench]::CreateProcessW([NullString]::Value,$cmd,[IntPtr]::Zero,[IntPtr]::Zero,$false,0,[IntPtr]::Zero,$repo,[ref]$si,[ref]$pi)) { throw "CreateProcess failed for $app" }
    try {
     # Short waits allow progress messages; no background benchmark processes remain.
     $waited=0
     while ([LunarBench]::WaitForSingleObject($pi.hP,10000) -ne 0) {
      $waited+=10
      Write-Output "$backend $mode run $run still measuring ($waited seconds)"
-     if ($waited -ge 120) { [void][LunarBench]::TerminateProcess($pi.hP,124); throw "Benchmark timed out: $dir" }
+     if ($waited -ge 50) { [void][LunarBench]::TerminateProcess($pi.hP,124); throw "Benchmark timed out: $dir" }
     }
     [uint32]$code=0; [void][LunarBench]::GetExitCodeProcess($pi.hP,[ref]$code)
     if ($code -ne 0) { throw "Benchmark exit $code : $dir" }
@@ -77,7 +77,7 @@ try {
  }
  $records | ConvertTo-Json | Set-Content "$out/index.json" -Encoding utf8
  $system = Get-CimInstance Win32_ComputerSystem
- [pscustomobject]@{date=(Get-Date).ToString('o');commit=(git -C $repo rev-parse HEAD);logicalCpus=$system.NumberOfLogicalProcessors;memoryGB=[math]::Round($system.TotalPhysicalMemory/1GB,1);cpu=(Get-CimInstance Win32_Processor).Name;os=[Environment]::OSVersion.ToString();renderer=$Renderer;layout=$Layout;runs=$Runs;profile=$Profile.IsPresent;uncapped=$Uncapped.IsPresent} | ConvertTo-Json | Set-Content "$out/machine.json"
+ [pscustomobject]@{date=(Get-Date).ToString('o');commit=(git -C $repo rev-parse HEAD);logicalCpus=$system.NumberOfLogicalProcessors;memoryGB=[math]::Round($system.TotalPhysicalMemory/1GB,1);cpu=(Get-CimInstance Win32_Processor).Name;os=[Environment]::OSVersion.ToString();renderer=$Renderer;layout=$Layout;runs=$Runs;profile=$Profile;uncapped=$Uncapped.IsPresent} | ConvertTo-Json | Set-Content "$out/machine.json"
 } finally {
  [void][LunarBench]::CloseDesktop($desktop)
  foreach ($name in $envNames) { [Environment]::SetEnvironmentVariable($name,$saved[$name]) }

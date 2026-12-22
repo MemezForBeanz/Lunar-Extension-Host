@@ -49,7 +49,9 @@ local exit_levels = {}
 local need_frame = true
 local animating = false
 local cursor_override = nil
-local hover_since, tip_el, tip_shown = 0, nil, false
+-- tip_shown stays set once the tip has timed out, so moving on the same element does not
+-- bring it back; tip_visible is whether this frame drew it.
+local hover_since, tip_el, tip_shown, tip_visible = 0, nil, false, false
 local last_mouse = { -1, -1 }
 local last_inside = false
 local frame_input = nil
@@ -584,7 +586,7 @@ function M.relayout(el)
 	end
 end
 function M.capture(el) captured = el end
-function M.tipShown() return tip_shown and true or false end -- for scripts/ui_mechanics.lua
+function M.tipShown() return tip_visible end -- for scripts/ui_mechanics.lua
 function M.release() captured = nil end
 function M.captured() return captured end
 function M.now() return B and B.now() or os.clock() end
@@ -1973,6 +1975,7 @@ local function layout_dialog(d, w, h)
 end
 
 local function tooltip(d)
+	tip_visible = false
 	if not hovered or tip_el ~= hovered then tip_el = hovered end
 	if not hovered or captured then return end
 	local tip = Element.getAttribute(hovered, "TIP")
@@ -1980,14 +1983,12 @@ local function tooltip(d)
 	if Element.getAttribute(hovered, "TIPVISIBLE") == "NO" then return end
 	-- The system's initial delay, then the tip stays up for TIPDELAY ms (IUP's autopop time).
 	local now = M.now()
-	local shown_for = now - hover_since - M.TIP_DELAY
-	if shown_for < 0 then
-		animating = true -- keep frames coming until the tip is due
-		return
-	end
-	local autopop = (tonumber(Element.getAttribute(hovered, "TIPDELAY")) or 5000) / 1000
-	if shown_for > autopop then return end
-	tip_shown = true
+	local from = hover_since + M.TIP_DELAY
+	if now < from then M.wakeAt(from); return end
+	local till = from + (tonumber(Element.getAttribute(hovered, "TIPDELAY")) or 5000) / 1000
+	if now >= till then return end
+	M.wakeAt(till)
+	tip_shown, tip_visible = true, true
 	local tip_palette = require("core.ui.ThemeReactor").palette()
 	local font = Fonts.get(Element.getAttribute(hovered, "TIPFONT") or tip_palette.font or globals.TIPFONT)
 	local bg = Element.getAttribute(hovered, "TIPBGCOLOR") or globals.TIPBGCOLOR or "255 255 255"

@@ -1,5 +1,26 @@
 # Lunar Extension Host release notes
 
+## 1.9.5
+
+Lunar is faster everywhere, most of all with many extensions and very long texts.
+
+- **Faster in use:** with ten extensions, switching tabs takes about 5 ms instead of 13,
+  and the slowest page redraws in under 3 ms instead of 6. Lunar kept throwing away its
+  compiled code and starting again; now it keeps it.
+- **Faster start:** about a quarter less time until the window is ready. Lunar's own code
+  and shaders are compiled when it is built, and the graphics device starts while the
+  rest loads.
+- **Very long texts and lists:** the code editor, text boxes and lists stay quick at
+  100,000 lines. Typing in the middle of such a text takes about 6 ms instead of 300.
+- **Smaller program:** the Windows program is about 13% smaller. It uses about 12 MB
+  more memory with ten extensions.
+- **Starting programs no longer holds up the window:** extensions' background programs and
+  update installs start on their own thread.
+- **Fixes:** a main button's icon no longer changes between two versions when the theme
+  changes; characters such as emoji that the font can't draw show a placeholder instead of
+  an unrelated character; tooltips close on time without redrawing the window meanwhile;
+  settings are written only when something changed.
+
 ## 1.9.4
 
 - **Private first-start pack offers:** Lunar still offers an organization's pack the

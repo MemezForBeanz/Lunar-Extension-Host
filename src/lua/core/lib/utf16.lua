@@ -5,7 +5,8 @@
 -- (overlong forms, surrogates, values above U+10FFFF, stray continuation bytes, truncated
 -- sequences) is one character of one unit. A character outside the BMP is two units.
 -- @module core.lib.utf16
-local byte, find = string.byte, string.find
+local find_high = require("core.platform.bytes").find_high
+local byte = string.byte
 
 local M = {}
 
@@ -31,7 +32,7 @@ end
 M.step = step
 
 --- True when the string has no byte >= 0x80 (a position in it is the same in both units).
-function M.is_ascii(s) return not find(s, "[\128-\255]") end
+function M.is_ascii(s) return not find_high(s, 1) end
 
 --- UTF-16 units in the first b bytes of s. A b inside a character counts only the whole
 -- characters before it.
@@ -40,7 +41,7 @@ function M.to_units(s, b)
 	if b > #s then b = #s end
 	local i, u = 1, 0
 	while i <= b do
-		local j = find(s, "[\128-\255]", i)
+		local j = find_high(s, i)
 		if not j or j > b then return u + (b - i + 1) end
 		u = u + (j - i)
 		i = j
@@ -63,7 +64,7 @@ function M.to_bytes(s, u)
 	local len = #s
 	local i, c = 1, 0 -- next byte index, units passed
 	while i <= len and c < u do
-		local j = find(s, "[\128-\255]", i) or len + 1
+		local j = find_high(s, i) or len + 1
 		local run = j - i
 		if c + run >= u then return i - 1 + (u - c) end
 		c = c + run

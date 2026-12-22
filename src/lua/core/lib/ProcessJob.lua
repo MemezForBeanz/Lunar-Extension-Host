@@ -98,6 +98,8 @@ end
 -- @tparam[opt=10] number opts.drain_limit Finish this many seconds after exit
 --   regardless, ending anything still running; the result is marked `truncated`.
 -- @tparam[opt] number opts.timeout End the process tree if it runs this many seconds.
+-- @tparam[opt] boolean opts.background Start the tool on a thread (Windows), so the caller
+--   doesn't wait for a slow start; a tool that can't be started then fails the job.
 -- @tparam[opt] table opts.process Process module (tests pass a fake); defaults to
 --   the native `process` module.
 -- @tparam[opt] function opts.now Clock in seconds (tests).
@@ -108,7 +110,7 @@ function M.start(opts)
 	assert(type(opts) == "table" and type(opts.argv) == "table", "ProcessJob.start: opts.argv required")
 	local proc_mod = opts.process or require("process")
 	local proc, err = proc_mod.spawn({
-		argv = opts.argv, cwd = opts.cwd, env = opts.env, stdin = opts.stdin,
+		argv = opts.argv, cwd = opts.cwd, env = opts.env, stdin = opts.stdin, background = opts.background,
 	})
 	if not proc then return nil, err end
 	-- Copy what the job needs; never keep opts (it may hold stdin or env secrets).
@@ -228,7 +230,7 @@ function Job:pump()
 	if got > 0 then self._last_output = self._now() end
 
 	if self._exit_code == nil then
-		self._exit_code = self._proc:poll()
+		self._exit_code, self._start_error = self._proc:poll()
 		if self._exit_code ~= nil then self._exited_at = self._now() end
 	end
 	if self._exit_code == nil and self._deadline and self._now() >= self._deadline and not self._cancelled then
@@ -265,6 +267,8 @@ function Job:_finish(internal_error)
 		status, summary = "failed", "Internal error: " .. tostring(internal_error)
 	elseif self._cancelled then
 		status, summary = "cancelled", "Cancelled"
+	elseif self._start_error then
+		status, summary = "failed", self._start_error
 	elseif self._exit_code == 0 and result and result.ok == true then
 		status, summary = "ok", result.summary
 	else

@@ -82,6 +82,7 @@ typedef struct {
     StdinStream *stream;   /* set when stdin is a stream (opts.stdin = true) */
     DWORD pid;
     int out_eof, err_eof;
+    struct Launch *launch;    /* the start, while (or after) it runs on its own thread */
 } LProcess;
 
 /* stdin is written by its own thread: a child that never reads its input (or
@@ -350,6 +351,107 @@ static int make_pipe(HANDLE *parent, HANDLE *child, int child_reads)
  * process.spawn
  * ------------------------------------------------------------------------- */
 
+static void feed_free(StdinFeed *feed)
+{
+    if (!feed) return;
+    close_handle(&feed->pipe);
+    SecureZeroMemory(feed->data, feed->len);
+    free(feed->data);
+    free(feed);
+}
+
+/* Everything CreateProcess needs, so that it can run on a thread of its own. */
+typedef struct Launch {
+    wchar_t *cmd, *cwd, *env;
+    HANDLE in_r, out_w, err_w;      /* the child's ends of the pipes */
+    HANDLE process, job, thread;    /* results; `thread` only for a background start */
+    DWORD pid, error;
+    const char *what;               /* the step that failed, or NULL */
+} Launch;
+
+/* Starts the program: 30 to 100 ms where security software checks each new process. */
+static DWORD WINAPI launch_run(LPVOID arg)
+{
+    Launch *a = (Launch *)arg;
+    /* Inherit exactly these three handles and nothing else the host holds. */
+    HANDLE inherit[3] = { a->in_r, a->out_w, a->err_w };
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(NULL, 1, 0, &size);
+    LPPROC_THREAD_ATTRIBUTE_LIST attrs = (LPPROC_THREAD_ATTRIBUTE_LIST)malloc(size);
+    PROCESS_INFORMATION pi = { 0 };
+    a->what = "creating pipes";
+    int listed = attrs && InitializeProcThreadAttributeList(attrs, 1, 0, &size);
+    if (listed && UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                            inherit, sizeof(inherit), NULL, NULL)) {
+        STARTUPINFOEXW si;
+        memset(&si, 0, sizeof(si));
+        si.StartupInfo.cb = sizeof(si);
+        si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        si.StartupInfo.hStdInput = a->in_r;
+        si.StartupInfo.hStdOutput = a->out_w;
+        si.StartupInfo.hStdError = a->err_w;
+        si.lpAttributeList = attrs;
+        DWORD flags = CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT
+                    | EXTENDED_STARTUPINFO_PRESENT;
+        a->what = CreateProcessW(NULL, a->cmd, NULL, NULL, TRUE, flags, a->env, a->cwd,
+                                 &si.StartupInfo, &pi) ? NULL : "CreateProcess";
+    }
+    a->error = GetLastError();
+    if (listed) DeleteProcThreadAttributeList(attrs);
+    free(attrs);
+
+    if (!a->what) {
+        /* Join a kill-on-close job before the first instruction runs. If that is not
+         * possible (the host sits in a job that forbids it), refuse rather than run a
+         * process tree we couldn't clean up. */
+        a->process = pi.hProcess;
+        a->pid = pi.dwProcessId;
+        a->job = CreateJobObjectW(NULL, NULL);
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
+        memset(&info, 0, sizeof(info));
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (!a->job
+            || !SetInformationJobObject(a->job, JobObjectExtendedLimitInformation, &info, sizeof(info))
+            || !AssignProcessToJobObject(a->job, pi.hProcess)) {
+            a->error = GetLastError();
+            a->what = "placing the process in a job";
+            TerminateProcess(pi.hProcess, 1);
+        } else {
+            ResumeThread(pi.hThread);
+        }
+        CloseHandle(pi.hThread);
+    }
+    /* The child holds its own copies now; ours must close or EOF never arrives. */
+    close_handle(&a->out_w);
+    close_handle(&a->err_w);
+    close_handle(&a->in_r);
+    return 0;
+}
+
+static void launch_free(Launch *a)
+{
+    close_handle(&a->in_r); close_handle(&a->out_w); close_handle(&a->err_w);
+    close_handle(&a->job); close_handle(&a->process); close_handle(&a->thread);
+    free(a->cmd); free(a->cwd); free(a->env);
+    free(a);
+}
+
+/* Take over what a finished start produced; waits for it when `wait`. Returns 0 while it
+ * is still running. A failed start keeps its Launch, which holds the error. */
+static int settle(LProcess *p, int wait)
+{
+    Launch *a = p->launch;
+    if (!a || !a->thread) return 1;
+    if (WaitForSingleObject(a->thread, wait ? INFINITE : 0) != WAIT_OBJECT_0) return 0;
+    close_handle(&a->thread);
+    if (a->what) return 1;
+    p->process = a->process; p->job = a->job; p->pid = a->pid;
+    a->process = a->job = NULL;
+    launch_free(a);
+    p->launch = NULL;
+    return 1;
+}
+
 /*** Start a program.
  *
  * @function spawn
@@ -364,6 +466,9 @@ static int make_pipe(HANDLE *parent, HANDLE *child, int child_reads)
  *   can't block the host). `true` opens stdin as a stream that stays open for
  *   `process:write` until `process:close_stdin`. Without it the child's stdin is
  *   empty (NUL).
+ * @tparam[opt] boolean opts.background Start the program on a thread, so a slow start
+ *   doesn't hold up the caller. A program that could not be started then shows in
+ *   `process:poll` instead of here.
  * @treturn[1] process The running process.
  * @treturn[2] nil
  * @treturn[2] string Error message.
@@ -446,107 +551,52 @@ static int l_spawn(lua_State *L)
         }
     }
 
-    HANDLE out_w = NULL, err_w = NULL, in_r = NULL;
-    int ok = make_pipe(&p->out_r, &out_w, 0) && make_pipe(&p->err_r, &err_w, 0);
+    lua_getfield(L, 1, "background");
+    int background = lua_toboolean(L, -1);
+    lua_pop(L, 1);
+
+    Launch *start = (Launch *)calloc(1, sizeof(Launch));
+    if (!start) { free(cmd.p); free(cwd); free(env); feed_free(feed); return luaL_error(L, "out of memory"); }
+    start->cmd = cmd.p; start->cwd = cwd; start->env = env;
+    p->launch = start;   /* released by settle, or by close/__gc after a failure */
+
+    int ok = make_pipe(&p->out_r, &start->out_w, 0) && make_pipe(&p->err_r, &start->err_w, 0);
     if (ok) {
         if (feed) {
-            ok = make_pipe(&feed->pipe, &in_r, 1);
+            ok = make_pipe(&feed->pipe, &start->in_r, 1);
         } else if (p->stream) {
-            ok = make_pipe(&p->stream->pipe, &in_r, 1);
+            ok = make_pipe(&p->stream->pipe, &start->in_r, 1);
         } else {
             SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };
-            in_r = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
-                               OPEN_EXISTING, 0, NULL);
-            ok = in_r != INVALID_HANDLE_VALUE;
+            start->in_r = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                                      OPEN_EXISTING, 0, NULL);
+            ok = start->in_r != INVALID_HANDLE_VALUE;
         }
     }
-
-    /* Inherit exactly these three handles and nothing else the host holds. */
-    LPPROC_THREAD_ATTRIBUTE_LIST attrs = NULL;
-    HANDLE inherit[3] = { in_r, out_w, err_w };
-    if (ok) {
-        SIZE_T size = 0;
-        InitializeProcThreadAttributeList(NULL, 1, 0, &size);
-        attrs = (LPPROC_THREAD_ATTRIBUTE_LIST)malloc(size);
-        ok = attrs && InitializeProcThreadAttributeList(attrs, 1, 0, &size)
-            && UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                                         inherit, sizeof(inherit), NULL, NULL);
+    if (!ok) {
+        start->error = GetLastError();
+        start->what = "creating pipes";
+    } else {
+        if (background) start->thread = CreateThread(NULL, 0, launch_run, start, 0, NULL);
+        if (!start->thread) launch_run(start);
     }
-
-    PROCESS_INFORMATION pi = { 0 };
-    int spawned = 0;
-    if (ok) {
-        STARTUPINFOEXW si;
-        memset(&si, 0, sizeof(si));
-        si.StartupInfo.cb = sizeof(si);
-        si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-        si.StartupInfo.hStdInput = in_r;
-        si.StartupInfo.hStdOutput = out_w;
-        si.StartupInfo.hStdError = err_w;
-        si.lpAttributeList = attrs;
-        DWORD flags = CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT
-                    | EXTENDED_STARTUPINFO_PRESENT;
-        spawned = CreateProcessW(NULL, cmd.p, NULL, NULL, TRUE, flags, env, cwd,
-                                 &si.StartupInfo, &pi);
-    }
-    DWORD spawn_error = GetLastError();
-
-    if (attrs) { DeleteProcThreadAttributeList(attrs); free(attrs); }
-    free(cmd.p);
-    free(cwd);
-    free(env);
-    /* The child holds its own copies now; ours must close or EOF never arrives. */
-    close_handle(&out_w);
-    close_handle(&err_w);
-    close_handle(&in_r);
-
-    if (!spawned) {
-        if (feed) {
-            close_handle(&feed->pipe);
-            SecureZeroMemory(feed->data, feed->len);
-            free(feed->data);
-            free(feed);
+    if (!start->thread) {
+        if (start->what) {
+            feed_free(feed);
+            SetLastError(start->error);
+            return push_win_error(L, start->what);  /* __gc closes the rest */
         }
-        SetLastError(ok ? spawn_error : GetLastError());
-        return push_win_error(L, ok ? "CreateProcess" : "creating pipes");
+        p->process = start->process; p->job = start->job; p->pid = start->pid;
+        start->process = start->job = NULL;
+        launch_free(start);
+        p->launch = NULL;
     }
-
-    p->process = pi.hProcess;
-    p->pid = pi.dwProcessId;
-
-    /* Join a kill-on-close job before the first instruction runs. If that is not
-     * possible (the host sits in a job that forbids it), refuse rather than run a
-     * process tree we couldn't clean up. */
-    p->job = CreateJobObjectW(NULL, NULL);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
-    memset(&info, 0, sizeof(info));
-    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (!p->job
-        || !SetInformationJobObject(p->job, JobObjectExtendedLimitInformation, &info, sizeof(info))
-        || !AssignProcessToJobObject(p->job, pi.hProcess)) {
-        DWORD e = GetLastError();
-        TerminateProcess(pi.hProcess, 1);
-        CloseHandle(pi.hThread);
-        if (feed) {
-            close_handle(&feed->pipe);
-            SecureZeroMemory(feed->data, feed->len);
-            free(feed->data);
-            free(feed);
-        }
-        SetLastError(e);
-        return push_win_error(L, "placing the process in a job");  /* __gc closes the rest */
-    }
-    ResumeThread(pi.hThread);
-    CloseHandle(pi.hThread);
 
     if (feed) {
         p->stdin_thread = CreateThread(NULL, 0, stdin_writer, feed, 0, NULL);
         if (!p->stdin_thread) {
             /* No thread: the child just sees empty input. Clean up here. */
-            close_handle(&feed->pipe);
-            SecureZeroMemory(feed->data, feed->len);
-            free(feed->data);
-            free(feed);
+            feed_free(feed);
         }
     }
     if (p->stream) {
@@ -692,11 +742,21 @@ static int m_close_stdin(lua_State *L)
 
 /*** Has the process exited?
  * @function process:poll
- * @treturn integer|nil The exit code, or `nil` while it is running.
+ * @treturn[1] integer|nil The exit code, or `nil` while it is running.
+ * @treturn[2] integer -1 when a `background` start failed
+ * @treturn[2] string why
  */
 static int m_poll(lua_State *L)
 {
     LProcess *p = check_proc(L);
+    if (!settle(p, 0)) { lua_pushnil(L); return 1; }
+    if (p->launch && p->launch->what) {
+        SetLastError(p->launch->error);
+        push_win_error(L, p->launch->what);
+        lua_pushinteger(L, -1);
+        lua_replace(L, -3);
+        return 2;
+    }
     if (!p->process) { lua_pushnil(L); return 1; }
     if (WaitForSingleObject(p->process, 0) != WAIT_OBJECT_0) { lua_pushnil(L); return 1; }
     DWORD code = 0;
@@ -713,6 +773,7 @@ static int m_poll(lua_State *L)
 static int m_kill(lua_State *L)
 {
     LProcess *p = check_proc(L);
+    settle(p, 1);
     UINT code = (UINT)luaL_optinteger(L, 2, 1);
     BOOL ok = FALSE;
     if (p->job) ok = TerminateJobObject(p->job, code);
@@ -728,6 +789,7 @@ static int m_kill(lua_State *L)
 static int m_pid(lua_State *L)
 {
     LProcess *p = check_proc(L);
+    settle(p, 1);
     lua_pushinteger(L, (lua_Integer)p->pid);
     return 1;
 }
@@ -740,6 +802,8 @@ static int m_pid(lua_State *L)
 static int m_close(lua_State *L)
 {
     LProcess *p = (LProcess *)luaL_checkudata(L, 1, PROCESS_MT);
+    settle(p, 1);
+    if (p->launch) { launch_free(p->launch); p->launch = NULL; }
     close_handle(&p->out_r);
     close_handle(&p->err_r);
     if (p->stream) {

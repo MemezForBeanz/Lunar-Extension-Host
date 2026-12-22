@@ -239,6 +239,22 @@ function M.leave(e, rt)
 	if d.wsb_hot then d.wsb_hot = nil; if rt and rt.redraw then rt.redraw(e) end end
 end
 
+-- The arrow glyphs, as captured on a disabled bar (a multiline whose text fits): an 8 px
+-- wide, 6 px deep triangle, its point 6 px (vertical) or 5 px (horizontal) in from the
+-- bar's end, centred on the thumb's line.
+local FILLED = { filled = true }
+local function draw_arrows(dc, bar, mid, color)
+	if bar.vertical then
+		local cx, y0, y1 = bar.x + mid + 1, bar.y, bar.y + bar.h
+		dc:poly({ cx - 4, y0 + 12, cx + 4, y0 + 12, cx + 1, y0 + 6, cx - 1, y0 + 6 }, color, FILLED)
+		dc:poly({ cx - 4, y1 - 11, cx + 4, y1 - 11, cx + 1, y1 - 5, cx - 1, y1 - 5 }, color, FILLED)
+	else
+		local cy, x0, x1 = bar.y + mid + 1, bar.x, bar.x + bar.w
+		dc:poly({ x0 + 11, cy - 4, x0 + 11, cy + 4, x0 + 5, cy + 1, x0 + 5, cy - 1 }, color, FILLED)
+		dc:poly({ x1 - 11, cy - 4, x1 - 11, cy + 4, x1 - 5, cy + 1, x1 - 5, cy - 1 }, color, FILLED)
+	end
+end
+
 local function draw_bar(dc, bar, hot, e)
 	local g = M.geometry(bar)
 	if bar.carbon then
@@ -257,29 +273,14 @@ local function draw_bar(dc, bar, hot, e)
 	if bar.vertical then dc:fill(bar.x, bar.y, 1, bar.h, S.scroll_edge) else dc:fill(bar.x, bar.y, bar.w, 1, S.scroll_edge) end
 	local thick = bar.vertical and bar.w or bar.h
 	local mid = math.floor(thick / 2) -- 8 for 17: the thumb's columns 8 and 9
-	-- The arrow glyphs, as captured on a disabled bar (a multiline whose text fits): an 8 px
-	-- wide, 6 px deep triangle, its point 6 px (vertical) or 5 px (horizontal) in from the
-	-- bar's end, centred on the thumb's line.
-	local function arrows(color)
-		local function tri(p) dc:poly(p, color, { filled = true }) end
-		if bar.vertical then
-			local cx, y0, y1 = bar.x + mid + 1, bar.y, bar.y + bar.h
-			tri({ cx - 4, y0 + 12, cx + 4, y0 + 12, cx + 1, y0 + 6, cx - 1, y0 + 6 })
-			tri({ cx - 4, y1 - 11, cx + 4, y1 - 11, cx + 1, y1 - 5, cx - 1, y1 - 5 })
-		else
-			local cy, x0, x1 = bar.y + mid + 1, bar.x, bar.x + bar.w
-			tri({ x0 + 11, cy - 4, x0 + 11, cy + 4, x0 + 5, cy + 1, x0 + 5, cy - 1 })
-			tri({ x1 - 11, cy - 4, x1 - 11, cy + 4, x1 - 5, cy + 1, x1 - 5, cy - 1 })
-		end
-	end
 	if (bar.page or 0) >= (bar.max or 0) then
 		-- disabled: the arrows in grey, no thumb
-		arrows(S.scroll_disabled)
+		draw_arrows(dc, bar, mid, S.scroll_disabled)
 		return
 	end
 	if hot then
 		-- approximation of the widened bar (see the module header): arrows and an 8 px thumb
-		arrows(S.scroll_thumb)
+		draw_arrows(dc, bar, mid, S.scroll_thumb)
 		if g.thumb then
 			if bar.vertical then dc:fill(bar.x + mid - 3, bar.y + g.thumb_top, 8, g.thumb, S.scroll_thumb, { radius = 4 })
 			else dc:fill(bar.x + g.thumb_top, bar.y + mid - 3, g.thumb, 8, S.scroll_thumb, { radius = 4 }) end

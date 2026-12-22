@@ -5,6 +5,7 @@ local Element = require("core.imgui.Element")
 local Fonts = require("core.imgui.Fonts")
 local iup = require("core.imgui.iup")
 local U = require("core.lib.utf16")
+local Bytes = require("core.platform.bytes")
 
 -- The value is UTF-8 and the caret, anchor and selection are 0-based byte offsets that are
 -- always character boundaries. Positions cross the API (attributes, CARET_CB, xyToPos, the
@@ -68,12 +69,59 @@ local function sorted_selection(st)
 	local a, b = st.data.anchor or st.data.caret, st.data.caret
 	return math.min(a, b), math.max(a, b)
 end
+-- The line holding byte offset p (1-based).
+local function line_of(lines, p)
+	local lo, hi = 1, #lines
+	while lo < hi do
+		local mid = math.floor((lo + hi + 1) / 2)
+		if lines[mid].s <= p then lo = mid else hi = mid - 1 end
+	end
+	return lo
+end
+
+--- The text as lines: { s = offset of the first byte (0-based), t = text, w = its width once
+-- measured }. A changed text splits again only the lines that differ from the last one.
+local function cached_lines(st)
+	local text, lines, old = st.data.text or "", st.data.lines, st.data.lines_src
+	if lines and old == text then return lines end
+	local first, rest, delta = 1, 1, 0 -- lines kept: before `first`, and from `rest` on
+	local n = lines and #lines or 0
+	if lines then
+		local head, tail = Bytes.common_ends(old, text)
+		first, rest, delta = line_of(lines, head), line_of(lines, #old - tail) + 1, #text - #old
+	else
+		lines = {}
+	end
+	local from = lines[first] and lines[first].s or 0
+	local stop = rest <= n and lines[rest].s + delta - 1 or #text -- the last fresh line's end
+	local fresh, p = {}, from
+	while true do
+		local nl = text:find("\n", p + 1, true)
+		if not nl or nl > stop then nl = stop + 1 end
+		fresh[#fresh + 1] = { s = p, t = text:sub(p + 1, nl - 1) }
+		p = nl
+		if nl > stop then break end
+	end
+	local shift = #fresh - (rest - first)
+	if shift > 0 then
+		for i = n, rest, -1 do lines[i + shift] = lines[i] end
+	elseif shift < 0 then
+		for i = rest, n do lines[i + shift] = lines[i] end
+		for i = n + shift + 1, n do lines[i] = nil end
+	end
+	for i = 1, #fresh do lines[first + i - 1] = fresh[i] end
+	if delta ~= 0 then
+		for i = rest + shift, n + shift do local l = lines[i]; l.s = l.s + delta end
+	end
+	st.data.lines, st.data.lines_src, st.data.text_w = lines, text, nil
+	return lines
+end
+M.lines = cached_lines
 -- The 0-based line of byte offset p and the UTF-16 units between the line's start and p.
-local function line_at(s, p)
-	local before = s:sub(1, p)
-	local line = select(2, before:gsub("\n", "\n"))
-	local start = before:match(".*\n()") or 1
-	return line, U.units(before:sub(start))
+local function line_at(st, p)
+	local lines = cached_lines(st)
+	local i = line_of(lines, p)
+	return i - 1, U.to_units(lines[i].t, p - lines[i].s)
 end
 local function line_start(s, p)
 	local n = s:sub(1, p):match(".*\n()")
@@ -190,7 +238,7 @@ function scroll_y_of(e, st)
 end
 local function line_scroll_to(e, st, first)
 	if not is_multiline(e, st) then return end
-	local lines = #lines_of(st.data.text or "")
+	local lines = #cached_lines(st)
 	local visible = math.max(1, M.mlVisibleLines(e, st))
 	first = math.max(0, math.min(math.floor(first), math.max(0, lines - visible)))
 	st.data.top_line = first
@@ -210,16 +258,14 @@ end
 -- winTextSetLinColToPosition: 1-based line and column (in UTF-16 units) to a byte offset,
 -- the line clamped to the last one and the column to just after the line's last character.
 local function rt_of() return package.loaded["core.imgui.Runtime"] end
-local function lincol_to_pos(text, lin, col)
-	text = text or ""
-	local lines = lines_of(text)
-	lin = math.max(1, math.min(#lines, math.floor(lin)))
-	local ln = lines[lin]
-	return ln[1] + U.to_bytes(text:sub(ln[1] + 1, ln[2]), math.max(0, math.floor(col) - 1))
+local function lincol_to_pos(st, lin, col)
+	local lines = cached_lines(st)
+	local ln = lines[math.max(1, math.min(#lines, math.floor(lin)))]
+	return ln.s + U.to_bytes(ln.t, math.max(0, math.floor(col) - 1))
 end
 -- winTextGetLinColFromPosition: a byte offset to 1-based line and column (in UTF-16 units).
-local function pos_to_lincol(text, p)
-	local line, col = line_at(text or "", p)
+local function pos_to_lincol(st, p)
+	local line, col = line_at(st, p)
 	return line + 1, col + 1
 end
 local function action(e, old, proposed, from, to)
@@ -268,7 +314,7 @@ end
 local function caret_cb(e, st)
 	if st.data.last_caret_pos == st.data.caret then return end
 	st.data.last_caret_pos = st.data.caret
-	local lin, col = pos_to_lincol(st.data.text, st.data.caret)
+	local lin, col = pos_to_lincol(st, st.data.caret)
 	Element.call(e, "CARET_CB", lin, col, units_at(st, st.data.caret))
 end
 -- After the caret moved: CARET_CB, EM_SCROLLCARET, and the blink restarts shown.
@@ -472,54 +518,20 @@ local HSCROLL_FRACTION = 3 -- the EDIT jumps a third of the width when the caret
 local function is_multi(e, st) return st.classname == "multiline" or yes(attr(e, "MULTILINE")) end
 M.isMulti = is_multi
 
---- The text as lines: { s = offset of the first byte (0-based), t = text }. Appending keeps
--- the lines already split (a growing log is not split again).
-local function cached_lines(st)
-	local text = st.data.text
-	local cache = st.data.lines
-	if cache and st.data.lines_src == text then return cache end
-	local out, from = {}, 0
-	local old = st.data.lines_src
-	if cache and old and #old > 0 and #text > #old and text:sub(1, #old) == old then
-		-- keep every line but the last one (which may have grown)
-		for i = 1, #cache - 1 do out[i] = cache[i] end
-		from = cache[#cache].s
-		st.data.text_w_upto = math.min(st.data.text_w_upto or 0, #cache - 1)
-	else
-		st.data.text_w, st.data.text_w_upto = 0, 0
-	end
-	local pos = from
-	local p = from + 1
-	while true do
-		local nl = text:find("\n", p, true)
-		if not nl then out[#out + 1] = { s = pos, t = text:sub(p) }; break end
-		out[#out + 1] = { s = pos, t = text:sub(p, nl - 1) }
-		pos = nl
-		p = nl + 1
-	end
-	st.data.lines, st.data.lines_src = out, text
-	return out
-end
-M.lines = cached_lines
-
-local function line_of(lines, p)
-	local lo, hi = 1, #lines
-	while lo < hi do
-		local mid = math.floor((lo + hi + 1) / 2)
-		if lines[mid].s <= p then lo = mid else hi = mid - 1 end
-	end
-	return lo
-end
-
 --- The widest line in pixels (the horizontal range), measured once per line.
 local function text_width(e, st, font)
 	local lines = cached_lines(st)
-	local w = st.data.text_w or 0
-	for i = (st.data.text_w_upto or 0) + 1, #lines do
-		local lw = font:measure(lines[i].t)
+	local w = st.data.text_w
+	if w and st.data.text_w_font == font then return w end
+	local remeasure = st.data.text_w_font ~= font
+	w = 0
+	for i = 1, #lines do
+		local line = lines[i]
+		local lw = line.w
+		if remeasure or not lw then lw = font:measure(line.t); line.w = lw end
 		if lw > w then w = lw end
 	end
-	st.data.text_w, st.data.text_w_upto = w, #lines
+	st.data.text_w, st.data.text_w_font = w, font
 	return w
 end
 
@@ -872,20 +884,18 @@ local common = {
 		-- winTextSetScrollToPosAttrib: the position's line, as SCROLLTO
 		SCROLLTOPOS = function(e, st, v)
 			local p = clamp(st, tonumber(v) or 0)
-			local line = select(2, (st.data.text or ""):sub(1, p):gsub("\n", "\n"))
-			line_scroll_to(e, st, line)
+			line_scroll_to(e, st, line_of(cached_lines(st), p) - 1)
 			return false
 		end,
 		SCROLLTO = function(e, st, v) scroll_to_lincol(e, st, v); return false end,
 		-- winTextSetCaretAttrib: "lin,col" on a multiline (iupStrToIntInt with ',', so "12:1"
 		-- is line 12), the column on a single line, then EM_SCROLLCARET
 		CARET = function(e, st, v)
-			local text = st.data.text or ""
 			local p
 			if is_multiline(e, st) then
 				local lin, col = tostring(v or ""):match("^%s*(-?%d+)%s*,%s*(-?%d+)")
 				lin = tonumber(lin) or tonumber(tostring(v or ""):match("^%s*(-?%d+)")) or 1
-				p = lincol_to_pos(text, lin, tonumber(col) or 1)
+				p = lincol_to_pos(st, lin, tonumber(col) or 1)
 			else
 				p = clamp(st, (tonumber(tostring(v or ""):match("^%s*(-?%d+)")) or 1) - 1)
 			end
@@ -906,7 +916,7 @@ local common = {
 				if not l1 then return false end
 				l1, c1, l2, c2 = tonumber(l1), tonumber(c1), tonumber(l2), tonumber(c2)
 				if l1 < 1 or c1 < 1 or l2 < 1 or c2 < 1 then return false end
-				st.data.anchor, st.data.caret = lincol_to_pos(text, l1, c1), lincol_to_pos(text, l2, c2)
+				st.data.anchor, st.data.caret = lincol_to_pos(st, l1, c1), lincol_to_pos(st, l2, c2)
 			else
 				local a, b = s:match("^%s*(%d+)%s*:%s*(%d+)")
 				if not a or tonumber(a) < 1 or tonumber(b) < 1 then return false end
@@ -926,7 +936,7 @@ local common = {
 		COUNT = function(e, st) return U.units(st.data.text) end,
 		-- winTextGetCaretAttrib: "lin,col" on a multiline, the column on a single line (1-based)
 		CARET = function(e, st)
-			local lin, col = pos_to_lincol(st.data.text, st.data.caret or 0)
+			local lin, col = pos_to_lincol(st, st.data.caret or 0)
 			if is_multiline(e, st) then return lin .. "," .. col end
 			return tostring(col)
 		end,
@@ -949,20 +959,20 @@ local common = {
 			local a, b = sorted_selection(st)
 			if a == b then return nil end
 			if is_multiline(e, st) then
-				local l1, c1 = pos_to_lincol(st.data.text, a)
-				local l2, c2 = pos_to_lincol(st.data.text, b)
+				local l1, c1 = pos_to_lincol(st, a)
+				local l2, c2 = pos_to_lincol(st, b)
 				return string.format("%d,%d:%d,%d", l1, c1, l2, c2)
 			end
 			return (units_at(st, a) + 1) .. ":" .. (units_at(st, b) + 1)
 		end,
 		-- winTextGetSelectedTextAttrib: NULL without a selection
 		SELECTEDTEXT = function(e, st) local a, b = sorted_selection(st); if a == b then return nil end; return st.data.text:sub(a + 1, b) end,
-		LINECOUNT = function(e, st) return select(2, st.data.text:gsub("\n", "\n")) + 1 end,
+		LINECOUNT = function(e, st) return #cached_lines(st) end,
 		FIRSTVISIBLELINE = function(e, st)
 			if not is_multiline(e, st) then return "1" end
 			return tostring(first_visible(e, st) + 1)
 		end,
-		LINEVALUE = function(e, st) local n = tonumber(Element.own(e, "LINE") or 1) or 1; local lines = {}; for x in (st.data.text .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = x end; return lines[n] or "" end,
+		LINEVALUE = function(e, st) local n = tonumber(Element.own(e, "LINE") or 1) or 1; local line = cached_lines(st)[n]; return line and line.t or "" end,
 	},
 	callbacks = { ACTION = true, VALUECHANGED_CB = true, CARET_CB = true },
 	-- winTextConvertXYToPos: x, y in the control's client area; a position in UTF-16 units
@@ -976,12 +986,12 @@ local common = {
 	-- position, all in UTF-16 units; a single line has no line to count)
 	lincolToPos = function(e, st, lin, col)
 		if not is_multiline(e, st) then return (tonumber(col) or 1) - 1 end
-		return units_at(st, lincol_to_pos(st.data.text, tonumber(lin) or 1, tonumber(col) or 1))
+		return units_at(st, lincol_to_pos(st, tonumber(lin) or 1, tonumber(col) or 1))
 	end,
 	posToLincol = function(e, st, pos)
 		pos = tonumber(pos) or 0
 		if not is_multiline(e, st) then return 1, pos + 1 end
-		return pos_to_lincol(st.data.text, clamp(st, pos))
+		return pos_to_lincol(st, clamp(st, pos))
 	end,
 }
 local function create(e, st)

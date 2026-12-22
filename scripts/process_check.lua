@@ -475,5 +475,41 @@ do
 		close_secs .. "s alive=" .. tostring(alive(pid)))
 end
 
+-- A background start: the caller goes on at once, and everything else behaves the same.
+do
+	local slow = { argv = { python, "-c", "import sys; print(sys.stdin.read()[::-1])" }, stdin = "abc" }
+	slow.background = true
+	local t0 = socket.gettime()
+	local p = assert(process.spawn(slow))
+	local returned = socket.gettime() - t0
+	check("background: spawn returns at once", returned < 0.02, returned)
+	local out = read_until(p, "cba", 10)
+	check("background: stdin and stdout work", out:find("cba", 1, true) ~= nil, out)
+	check("background: it has a pid", p:pid() > 0, p:pid())
+	p:close()
+
+	p = assert(process.spawn({ argv = { python, "-c", "import time; time.sleep(60)" }, background = true }))
+	local pid = p:pid()
+	check("background: pid waits for the start", pid > 0 and alive(pid), pid)
+	p:close()
+	socket.sleep(0.3)
+	check("background: close ends it", not alive(pid))
+
+	for _ = 1, 20 do assert(process.spawn({ argv = { python, "-c", "pass" }, background = true })):close() end
+	check("background: closing straight after the start is safe", true)
+
+	local missing = { argv = { "lunar-no-such-program" }, background = true }
+	local final
+	missing.on_exit = function(res) final = res end
+	local job, err = ProcessJob.start(missing)
+	if job then
+		local deadline = socket.gettime() + 10
+		while job:pump() and socket.gettime() < deadline do socket.sleep(0.01) end
+		err = final and final.status == "failed" and final.summary
+	end
+	check("background: a missing program fails the job with the reason", err and #err > 10
+		and not err:find("Exited", 1, true), err)
+end
+
 print(failures == 0 and "\nALL PASSED" or ("\n" .. failures .. " FAILED"))
 os.exit(failures == 0 and 0 or 1)

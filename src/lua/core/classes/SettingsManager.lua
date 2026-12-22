@@ -225,10 +225,15 @@ end
 -- @usage settings:save()
 function SettingsManager:save()
     self._user.settings_schema = SETTINGS_SCHEMA
+    local ok_enc, text = pcall(cjson.encode, self._user)
+    -- Startup saves several times with nothing changed; the file already says this.
+    if ok_enc and text == self._saved_text then
+        local there = io.open(self._path, "r")
+        if there then there:close(); return true end
+    end
     local tmp = self._path .. ".tmp"
     local f = io.open(tmp, "w")
     if not f then return false end
-    local ok_enc, text = pcall(cjson.encode, self._user)
     local written = ok_enc and f:write(text) ~= nil
     local closed = f:close() ~= nil
     if not (written and closed) then
@@ -240,6 +245,7 @@ function SettingsManager:save()
         os.remove(tmp)
         return false
     end
+    self._saved_text = text
     return true
 end
 
