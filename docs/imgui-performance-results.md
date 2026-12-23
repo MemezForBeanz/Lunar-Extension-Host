@@ -243,6 +243,50 @@ its present; a scene-only present 0.28 ms. With reduced motion, hardware acceler
 or WARP the scene is static: one render per window size, mode or rail change. A live resize
 renders it at most 30 times a second (the last render stretches between).
 
+## Compiled Lua, start-up and long texts (1.9.5)
+
+Measured on one Windows 11 laptop with an integrated GPU, RelWithDebInfo, hardware renderer,
+uncapped, 1400x900. "Before" is 1.9.4. Medians of three runs each, taken alternately.
+Start-up varies by a few hundred milliseconds between sessions, so compare within a row.
+
+| | Before | After |
+| --- | ---: | ---: |
+| Ready, no extensions | 1,395 ms | 1,001 ms |
+| Ready, 10 extensions | 2,561 ms | 1,931 ms |
+| Tab switch, median | 13.3 ms | 5.0 ms |
+| Tab switch, 95th percentile | 22.0 ms | 7.5 ms |
+| Repaint, slowest page | 6.1 ms | 2.7 ms |
+| Relayout and repaint, median page | 4.6 ms | 1.7 ms |
+| Compiled code thrown away (flushes per run) | 42-52 | 0 |
+| Private memory, 10 extensions | 146 MB | 158 MB |
+
+Single operations, Null backend:
+
+| | Before | After |
+| --- | ---: | ---: |
+| Code editor, unchanged frame, 100,000 lines | 228 ms | 0.6 ms |
+| Text box, insert in the middle, 100,000 lines | 316 ms | 6.3 ms |
+| Text box, move the caret, 100,000 lines | 45.5 ms | 1.25 ms |
+| List, remove all of 50,000 items | 832 ms | 0.2 ms |
+
+- **JIT limits.** LuaJIT keeps about 1,000 traces and 512 KB of machine code by default. The
+  app needs more, so it threw all compiled code away again and again and ran slower than with
+  the JIT off. `include/jit_limits.h` raises both limits. `jit_flushes` in a benchmark's
+  `result.json` guards this: it should stay at or near 0.
+- **Start-up.** The Lua modules are embedded as bytecode and the shaders are compiled at build
+  time. The D3D device is created on a thread while Lua loads. A font handle is kept per size
+  instead of made per glyph.
+- **Long texts.** An edit splits and measures only the lines it changed. Style bytes are moved
+  with `memmove` through `core.platform.bytes`, which has a plain Lua fallback.
+- **Executable.** `src/LunarImGui.def` names what native modules may import, so the linker
+  drops the rest: 11.6 to 10.1 MB in Release.
+- **Vendored ImGui.** `imgui_impl_dx11.cpp` takes the precompiled shaders; the Win32 backend
+  is built with `IMGUI_IMPL_WIN32_DISABLE_GAMEPAD`.
+
+The draw calls of a 583-element test tree are identical before and after in four themes, and
+screenshots of every page match except for clocks and an icon that changed at random before
+(two owners repainted it in no fixed order; now one does).
+
 ## Controls and reproduction
 
 - Settings > Appearance > Advanced > Hardware acceleration (`hardware_acceleration`,

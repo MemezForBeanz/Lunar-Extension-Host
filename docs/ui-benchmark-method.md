@@ -12,9 +12,10 @@ cmake --build build/iup-bench -j 8
 cmake --build build/win -j 8
 scripts/benchmark-ui.ps1 -Runs 5 -OutputDir build/ui-benchmark-default
 scripts/benchmark-ui.ps1 -Runs 3 -Uncapped -OutputDir build/ui-benchmark-uncapped
-scripts/benchmark-ui.ps1 -Runs 1 -Uncapped -Profile -OutputDir build/ui-benchmark-profile
+scripts/benchmark-ui.ps1 -Runs 1 -Uncapped -Profile frames -OutputDir build/ui-benchmark-profile
 scripts/benchmark-ui.ps1 -Runs 1 -IdleOnly -WarmupMs 8000 -IdleMs 10000 -OutputDir build/ui-benchmark-idle
-scripts/benchmark-ui.ps1 -Runs 1 -Uncapped -Profile -SkipNetworkProbes -OutputDir build/ui-benchmark-no-probes
+scripts/benchmark-ui.ps1 -Runs 1 -Uncapped -Profile frames -SkipNetworkProbes -OutputDir build/ui-benchmark-no-probes
+scripts/benchmark-ui.ps1 -Runs 1 -Backends imgui -IdleOnly -Profile idle -OutputDir build/ui-benchmark-idle-profile
 python scripts/summarize_ui_benchmark.py build/ui-benchmark-default --uncapped build/ui-benchmark-uncapped --out build/ui-benchmark-summary
 ```
 

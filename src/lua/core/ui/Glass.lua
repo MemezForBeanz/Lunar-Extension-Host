@@ -202,6 +202,8 @@ local function look_of(p)
 	return l
 end
 
+local function upload_pair(B, a, aw, ah, b, bw, bh) return B.texture(a, aw, ah), B.texture(b, bw, bh) end
+
 local function textures(dc, p, quiet)
 	local B = dc.B
 	if not cache or cache.B ~= B then release(); cache = { B = B, by_key = {} } end
@@ -226,7 +228,7 @@ local function textures(dc, p, quiet)
 				blur, bw, bh = M._load_png(p.glassBackdrop .. "-blur.png")
 			end
 			if not (sharp and blur) then sharp, sw, sh = flat_pixels(p); blur, bw, bh = sharp, sw, sh end
-			local ok, a, b = pcall(function() return B.texture(sharp, sw, sh), B.texture(blur, bw, bh) end)
+			local ok, a, b = pcall(upload_pair, B, sharp, sw, sh, blur, bw, bh)
 			if ok and a and b then
 				c.sharp, c.blur, c.sw, c.sh, c.bw, c.bh = a, b, sw, sh, bw, bh
 				c.bytes = (sw * sh + bw * bh) * 4
@@ -563,6 +565,12 @@ local function veil_body(Background, p, look)
 		floor(b * 255 + 0.5)), hot = hot }
 end
 
+local function veil(dc, look, lens, ax, ay, w, h, r, band, sharp, blur, ku, kv)
+	dc:_emit("glass", ax, ay, ax + w, ay + h, r, 1, look.veil, look.spec, look.shade,
+		band, lens.thickness, 0, dc:_color(0xFFFFFFFF), sharp, blur, ku, kv,
+		0, 0, lens.chroma, 0, look.veil_max, look.veil_min, look.spec_floor, -1, 0)
+end
+
 --- Paint `kind` at (x, y, w, h) in the dc's local coordinates. `lip` sets a floating
 -- surface's see-through edge (default the palette's `glassLip`), `lift` (0..1) the eased
 -- hover on the rim's highlight. `state` (a table kept with the surface) eases its light;
@@ -592,11 +600,6 @@ function M.paint(dc, x, y, w, h, kind, p, radius, el, lip, lift, state, style)
 			-- points behind the panel); otherwise frosted, the blurred scene
 			if p.glassVeilClear then blur = sharp end
 			local band = min(lens.band, w / 2, h / 2)
-			local function veil()
-				dc:_emit("glass", ax, ay, ax + w, ay + h, r, 1, look.veil, look.spec, look.shade,
-					band, lens.thickness, 0, dc:_color(0xFFFFFFFF), sharp, blur, ku, kv,
-					0, 0, lens.chroma, 0, look.veil_max, look.veil_min, look.spec_floor, -1, 0)
-			end
 			local body = p.glassVeilClear and veil_body(Background, p, look)
 			local d = band + 2
 			if body and w > 4 * d and h > 4 * d then
@@ -607,15 +610,15 @@ function M.paint(dc, x, y, w, h, kind, p, radius, el, lip, lift, state, style)
 				dc:fill(x + d, y + d, w - 2 * d, h - 2 * d, body.fill, shapes[ri])
 				local e = d + ri
 				for _, sr in ipairs({ { x, y, w, e }, { x, y + h - e, w, e }, { x, y + e, e, h - 2 * e }, { x + w - e, y + e, e, h - 2 * e } }) do
-					dc:clip_push(sr[1], sr[2], sr[3], sr[4]); veil(); dc:clip_pop()
+					dc:clip_push(sr[1], sr[2], sr[3], sr[4]); veil(dc, look, lens, ax, ay, w, h, r, band, sharp, blur, ku, kv); dc:clip_pop()
 				end
 				for _, hr in ipairs(body.hot) do
 					local x0, y0 = max(x + e, hr[1] - dc.ox), max(y + e, hr[2] - dc.oy)
 					local x1, y1 = min(x + w - e, hr[3] - dc.ox), min(y + h - e, hr[4] - dc.oy)
-					if x1 > x0 and y1 > y0 then dc:clip_push(x0, y0, x1 - x0, y1 - y0); veil(); dc:clip_pop() end
+					if x1 > x0 and y1 > y0 then dc:clip_push(x0, y0, x1 - x0, y1 - y0); veil(dc, look, lens, ax, ay, w, h, r, band, sharp, blur, ku, kv); dc:clip_pop() end
 				end
 			else
-				veil()
+				veil(dc, look, lens, ax, ay, w, h, r, band, sharp, blur, ku, kv)
 			end
 			if p.glassVeilRim then dc:rect(x, y, w, h, p.glassVeilRim, fine_shapes[r]) end
 			return

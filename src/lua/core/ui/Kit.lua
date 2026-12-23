@@ -152,6 +152,18 @@ function M.unbindIcon(iup, widget, attribute)
 	end
 end
 
+--- Give a widget's icon to another owner (an animated state icon), which paints it from now on:
+-- with two owners the one that repainted last after a theme change won, in no fixed order.
+-- @tparam userdata iup
+-- @param widget
+-- @tparam string attribute
+function M.releaseIcon(iup, widget, attribute)
+	local spec = attr.get(iup, widget, SPEC)
+	if not spec or spec:match("[^|]*$") ~= attribute then return end
+	iup.SetAttribute(widget, SPEC, nil)
+	if attribute == "IMAGE" then iup.SetAttribute(widget, "IMAGEINACTIVE", nil) end
+end
+
 --- Hand a widget a little air on one side, so panes either side of a divider don't sit on it.
 -- @tparam userdata iup
 -- @param widget

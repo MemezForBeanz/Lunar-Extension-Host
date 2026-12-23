@@ -153,6 +153,7 @@ function M.job_options(plan, timeout, done)
 	local argv, cwd = powershell(M.SCRIPT)
 	if not argv then return nil, cwd end
 	return { argv = argv, cwd = cwd, stdin = cjson.encode(plan), timeout = timeout, max_line = 16 * 1024 * 1024,
+		background = true, -- the first check runs while the window is opening
 		on_exit = function(res)
 			local data = res.result and res.result.data
 			if res.status == "ok" and type(data) == "table" then return done(data) end

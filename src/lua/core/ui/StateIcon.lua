@@ -161,6 +161,8 @@ function M:widget()
 end
 function M:attach(button, attribute)
  self.target,self.attribute=button,attribute or "IMAGE"
+ local Kit = package.loaded["core.ui.Kit"]
+ if Kit and button then Kit.releaseIcon(self.iup, button, self.attribute) end
  self:_draw()
  self:_resume()
  return self

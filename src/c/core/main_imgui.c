@@ -16,6 +16,7 @@
 #include <lua.h>
 #include <lauxlib.h>
 #include <lualib.h>
+#include "jit_limits.h"
 #include "host.h"
 #include "lua_bundle.h"
 
@@ -28,6 +29,9 @@ int luaopen_logscan(lua_State *L);
 int luaopen_compositor(lua_State *L);
 int luaopen_media_native(lua_State *L);
 int luaopen_lunarimgui(lua_State *L);
+#ifdef _WIN32
+void lunar_ui_prewarm(void);
+#endif
 int luaopen_imagecodec(lua_State *L);
 int luaopen_svgicon_sizes(lua_State *L);
 int luaopen_ssl_core(lua_State *L);
@@ -104,6 +108,7 @@ static int run_service(int argc, char **argv)
     lua_State *L = luaL_newstate();
     if (!L) return 1;
     luaL_openlibs(L);
+    set_jit_limits(L);
     host_set_exe_dir_global(L);
     host_set_exe_path_globals(L);
     preload_common(L);
@@ -148,6 +153,9 @@ int main(int argc, char **argv)
     }
 #endif
     if (argc > 1 && argv[1] && strcmp(argv[1], "--service") == 0) return run_service(argc, argv);
+#ifdef _WIN32
+    lunar_ui_prewarm();   /* the graphics device, while the app loads */
+#endif
 
     /* The fonts bundled under assets/Themes (IBM Plex) are private to this process, as
      * main.c makes them for the IUP build: GDI measures and draws text, and without them
@@ -157,6 +165,7 @@ int main(int argc, char **argv)
     lua_State *L = luaL_newstate();
     if (!L) { fatal("Failed to create Lua VM."); return 1; }
     luaL_openlibs(L);
+    set_jit_limits(L);
     /* The Lua-owned UI allocates more temporary draw/layout state than IUP's
      * native widgets. Start incremental GC sooner instead of growing to twice
      * the live heap. No forced collections or working-set trimming. */

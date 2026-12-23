@@ -26,6 +26,12 @@ local outdir = assert(arg[1], 'output directory required')
 local mode = os.getenv('LUNAR_BENCH_MODE') or 'all'
 local result = { mode = mode, errors = {}, pages = {}, extensions = {}, extension_registration = {} }
 result.gc_pause = rawget(_G,'LUNAR_GC_PAUSE')
+-- Each flush drops every compiled trace. More than none or a few in a run means the code
+-- cache is too small for the app (include/jit_limits.h).
+result.jit_flushes = 0
+if jit and jit.attach then
+ jit.attach(function(what) if what=='flush' then result.jit_flushes=result.jit_flushes+1 end end,'trace')
+end
 local startup_profiler
 local function cpu()
  local a,b,k,u = ffi.new('BenchTime'),ffi.new('BenchTime'),ffi.new('BenchTime'),ffi.new('BenchTime')
@@ -43,6 +49,10 @@ local function save()
  local f = assert(io.open(outdir .. '/result.json','w'))
  f:write(require('cjson').encode(result)); f:close()
 end
+ffi.cdef[[int TerminateProcess(void*, uint32_t);]]
+local function finish()
+ ffi.C.TerminateProcess(ffi.C.GetCurrentProcess(), not result.complete and 1 or #result.errors == 0 and 0 or 2)
+end
 local function gc_diagnostic()
  if os.getenv('LUNAR_BENCH_GC_DIAGNOSTIC') == '1' then
   collectgarbage('collect'); result.post_gc_memory=memory()
@@ -52,6 +62,10 @@ local function error_record(s) result.errors[#result.errors+1] = tostring(s); sa
 local iup = require('iup')
 result.backend = rawget(iup,'_IMGUI') and 'imgui' or 'iup'
 iup.Message = function(title,text) error_record(tostring(title)..': '..tostring(text)) end
+-- A fresh profile without packs may be offered one: a modal dialog in the middle of a
+-- measurement, which then waits for an answer nobody gives.
+local sources_ok,sources = pcall(require,'core.lib.OrgSources')
+if sources_ok and sources.decide then sources.decide = function() return nil end end
 local Host = require('core.classes.HostAPI')
 local Manager = require('core.classes.ExtensionManager')
 if os.getenv('LUNAR_BENCH_SKIP_PROBES') == '1' then
@@ -167,15 +181,21 @@ iup.MainLoop = function()
  save()
  local timer = iup.timer{time=tonumber(os.getenv('LUNAR_BENCH_WARMUP_MS')) or 2000}
  local state, idle_t,idle_c,idle_frames = 'warmup'
+ local idle_profiler
  function timer:action_cb()
   local ok,err = xpcall(function()
    if state == 'warmup' then
     idle_t,idle_c,idle_frames = now(),cpu(),frame_count
+    if os.getenv('LUNAR_BENCH_PROFILE') == 'idle' then
+     package.path=LUNAR_SOURCE_DIR..'/vendor/luajit/bin/lua/?.lua;'..package.path
+     idle_profiler=require('jit.p'); idle_profiler.start('fl4i1m0',outdir..'/profile-idle.txt')
+    end
     state = 'idle'
     self.run='NO'; self.time=tonumber(os.getenv('LUNAR_BENCH_IDLE_MS')) or 2000; self.run='YES'
     return
    end
    self.run='NO'
+   if idle_profiler then idle_profiler.stop() end
    result.idle = {duration_s=now()-idle_t,cpu_ms=(cpu()-idle_c)*1000,
     frames=result.backend == 'imgui' and frame_count-idle_frames or nil, memory=memory()}
    save()
@@ -205,7 +225,7 @@ iup.MainLoop = function()
      result.heap=heap
      result.complete=true; save(); os.exit(0) -- the tree is gone: no further frame may run
     end
-    result.complete=true; save(); iup.ExitLoop(); return
+    result.complete=true; save(); finish()
    end
    -- Startup/idle keep the shipping motion setting. Microbenchmarks measure
    -- completed state changes, with animations disabled identically on both hosts.
@@ -285,18 +305,18 @@ iup.MainLoop = function()
     result.native_layout_stats=require('core.imgui.NativeLayout').stats()
     result.font_cache=require('core.imgui.Fonts').measure_cache_stats()
    end
-   if R and os.getenv('LUNAR_BENCH_PROFILE') == '1' then
+   if R and os.getenv('LUNAR_BENCH_PROFILE') == 'frames' then
     local prof=require('jit.p')
     local Layout=require('core.imgui.Layout')
     local Element=require('core.imgui.Element')
     local timing={frame_begin=0,frame_end=0,layout=0,paint=0,frames=200}
     local B=R.backend()
-    local begin,finish,lay,paint= B.frame_begin,B.frame_end,Layout.run,R.paint
+    local begin,end_frame,lay,paint= B.frame_begin,B.frame_end,Layout.run,R.paint
     B.frame_begin=function(...) local a=now(); local ret=begin(...); timing.frame_begin=timing.frame_begin+now()-a; return ret end
-    B.frame_end=function(...) local a=now(); local ret=finish(...); timing.frame_end=timing.frame_end+now()-a; return ret end
+    B.frame_end=function(...) local a=now(); local ret=end_frame(...); timing.frame_end=timing.frame_end+now()-a; return ret end
     Layout.run=function(...) local a=now(); local ret=lay(...); timing.layout=timing.layout+now()-a; return ret end
     -- Runtime calls its local paint internally. Direct paint is measured separately below.
-    prof.start('Fl2',outdir..'/profile.txt')
+    prof.start('Fl3i1m1',outdir..'/profile.txt')
     local a,c=now(),cpu()
     for _=1,200 do repaint() end
     timing.wall_ms,timing.cpu_ms=(now()-a)*1000,(cpu()-c)*1000
@@ -309,22 +329,24 @@ iup.MainLoop = function()
      B.frame_end()
     end,80)
     timing.paint_only_mean_ms=timing.paint*1000/80
-    prof.start('Fl2',outdir..'/profile-layout.txt')
+    prof.start('Fl3i1m1',outdir..'/profile-layout.txt')
     timing.forced_layout=sample(relayout,80)
     prof.stop()
     result.profile_breakdown=timing
-    B.frame_begin,B.frame_end,Layout.run=begin,finish,lay
+    B.frame_begin,B.frame_end,Layout.run=begin,end_frame,lay
    end
    gc_diagnostic(); result.complete=true; save()
-   iup.ExitLoop()
+   -- the results are saved, and a profiled run can stay in the loop after ExitLoop
+   finish()
   end,debug.traceback)
-  if not ok then error_record(err); iup.ExitLoop() end
+  if not ok then error_record(err); finish() end
   return state == 'idle' and self.run ~= 'NO' and iup.DEFAULT or iup.CLOSE
  end
  timer.run='YES'
  return mainloop()
 end
-if os.getenv('LUNAR_BENCH_PROFILE') == '1' then
+if os.getenv('LUNAR_BENCH_PROFILE') == 'frames' then package.path=LUNAR_SOURCE_DIR..'/vendor/luajit/bin/lua/?.lua;'..package.path end
+if os.getenv('LUNAR_BENCH_PROFILE') == 'startup' or os.getenv('LUNAR_BENCH_PROFILE') == 'spans' then
  package.path=LUNAR_SOURCE_DIR..'/vendor/luajit/bin/lua/?.lua;'..package.path
  result.startup_spans={}
  local function pack(...) return {n=select('#',...),...} end
@@ -337,6 +359,23 @@ if os.getenv('LUNAR_BENCH_PROFILE') == '1' then
    return unpack(ret,1,ret.n)
   end
  end
+ -- where launch goes: modules, the window, extensions, themes, processes, connections
+ local entered_require=require
+ _G.require=function(name)
+  if package.loaded[name] then return entered_require(name) end
+  local a=now(); local ret=entered_require(name); local d=(now()-a)*1000
+  if d > 1 then result.startup_spans[#result.startup_spans+1]={name='require '..name,start_ms=(a-launched)*1000,wall_ms=d} end
+  return ret
+ end
+ if R then
+  local B=R.backend()
+  for _,k in ipairs({'open','frame_begin','frame_end','texture','add_font','window'}) do wrap('B.'..k,B,k) end
+  wrap('R.frame',R,'frame'); wrap('Layout.run',require('core.imgui.Layout'),'run')
+ end
+ for _,k in ipairs({'load','loadAll','_discover','_register'}) do wrap('Manager.'..k,Manager,k) end
+ for _,k in ipairs({'apply','_walk','applyTo'}) do wrap('Theme.'..k,require('core.classes.ThemeManager'),k) end
+ wrap('ProcessJob.start',require('core.lib.ProcessJob'),'start')
+ wrap('copas.connect',require('copas'),'connect'); wrap('copas.step',require('copas'),'step')
  wrap('OrgProfile.resolve',require('core.lib.OrgProfile'),'resolve')
  local settings=require('core.classes.SettingsManager')
  wrap('Settings.load',settings,'load'); wrap('Settings.applyProfile',settings,'applyProfile')
@@ -353,10 +392,9 @@ if os.getenv('LUNAR_BENCH_PROFILE') == '1' then
  end
  local platform=require('core.platform')
  for name,fn in pairs(platform) do if type(fn)=='function' then wrap('platform.'..name,platform,name) end end
- startup_profiler=require('jit.p')
- startup_profiler.start('Fl2',outdir..'/profile-startup.txt')
+ if os.getenv('LUNAR_BENCH_PROFILE') == 'startup' then startup_profiler=require('jit.p') end
+ if startup_profiler then startup_profiler.start(os.getenv('LUNAR_BENCH_PROFILE_MODE') or 'Fl3i1m1',outdir..'/profile-startup.txt') end
 end
 local ok,err=xpcall(function() dofile(LUNAR_SOURCE_DIR..'/src/lua/core/main.lua') end,debug.traceback)
 if not ok then error_record(err) end
-if not result.complete then os.exit(1) end
-os.exit(#result.errors == 0 and 0 or 2)
+finish()

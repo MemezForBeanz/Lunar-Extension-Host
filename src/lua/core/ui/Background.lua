@@ -340,10 +340,11 @@ local function svg_pixels(src, w, h)
 end
 M._svg_pixels = svg_pixels -- specs replace it
 
-local function texture(B, key, make)
+-- `make(...)` gives its pixels, width and height the first time.
+local function texture(B, key, make, ...)
 	local c = tex_cache[key]
 	if c ~= nil then return c or nil end
-	local px, w, h = make()
+	local px, w, h = make(...)
 	local id = px and B.texture and B.texture(px, w, h)
 	tex_cache[key] = id or false
 	if id then stats.uploads = stats.uploads + 1 end
@@ -371,9 +372,7 @@ local function layer_texture(B, layer, src)
 	if not keys then keys = {}; tex_keys[layer] = keys end
 	local key = keys[src]
 	if not key then key = src .. "|" .. bw .. "x" .. bh .. "@" .. rs; keys[src] = key end
-	return texture(B, key, function()
-		return M._svg_pixels(src, max(1, floor(bw * rs + 0.5)), max(1, floor(bh * rs + 0.5)))
-	end), bw, bh
+	return texture(B, key, M._svg_pixels, src, max(1, floor(bw * rs + 0.5)), max(1, floor(bh * rs + 0.5))), bw, bh
 end
 
 -- Every texture a scene can show, made when it first becomes active, so no element
@@ -481,12 +480,9 @@ local function emit(B, scene, s, w, h, part, marks)
 					end
 					if rot ~= 0 and B.image_quad then
 						local ca, sa = cos(rot * pi / 180), sin(rot * pi / 180)
-						local function at(px, py) return cx + px * ca - py * sa, cy + px * sa + py * ca end
-						local x1, y1 = at(-hw, -hh)
-						local x2, y2 = at(hw, -hh)
-						local x3, y3 = at(hw, hh)
-						local x4, y4 = at(-hw, hh)
-						B.image_quad(id, x1, y1, x2, y2, x3, y3, x4, y4, draw)
+						local wc, ws, hc, hs = hw * ca, hw * sa, hh * ca, hh * sa
+						B.image_quad(id, cx - wc + hs, cy - ws - hc, cx + wc + hs, cy + ws - hc,
+							cx + wc - hs, cy + ws + hc, cx - wc - hs, cy - ws + hc, draw)
 					else
 						B.image(id, cx - hw, cy - hh, cx + hw, cy + hh, 0, 0, 1, 1, draw)
 					end
@@ -780,20 +776,32 @@ function M.floor(dc, x, y, w, h, p, live)
 	return true
 end
 
+local above_dc, above_ox, above_oy -- what M.above is drawing on
+local ABOVE = {
+	image = function(id, x1, y1, x2, y2, ...)
+		local ox, oy = above_ox, above_oy
+		above_dc:_emit("image", id, x1 + ox, y1 + oy, x2 + ox, y2 + oy, ...)
+	end,
+	image_quad = function(id, x1, y1, x2, y2, x3, y3, x4, y4, ...)
+		local ox, oy = above_ox, above_oy
+		above_dc:_emit("image_quad", id, x1 + ox, y1 + oy, x2 + ox, y2 + oy, x3 + ox, y3 + oy, x4 + ox, y4 + oy, ...)
+	end,
+	rect_gradient = function() end,
+	rect_filled = function() end,
+}
+local above_backends = setmetatable({}, { __mode = "k" }) -- backend -> ABOVE over it
 --- After the frame's tint over the floor at (x, y, w, h): the layers that lie over it
 -- (`above = true`: kept off the labels, lit brighter than the tint would let a layer under
 -- it be), straight onto `dc`'s list with the signals the floor read.
 function M.above(dc, x, y, w, h)
 	if not (active and active.aboves and above_values) then return end
 	local B = dc.B
-	local ox, oy = dc.ox, dc.oy
-	local P = setmetatable({}, { __index = B })
-	function P.image(id, x1, y1, x2, y2, ...) dc:_emit("image", id, x1 + ox, y1 + oy, x2 + ox, y2 + oy, ...) end
-	function P.image_quad(id, x1, y1, x2, y2, x3, y3, x4, y4, ...)
-		dc:_emit("image_quad", id, x1 + ox, y1 + oy, x2 + ox, y2 + oy, x3 + ox, y3 + oy, x4 + ox, y4 + oy, ...)
+	above_dc, above_ox, above_oy = dc, dc.ox, dc.oy
+	local P = above_backends[B]
+	if not P then
+		P = setmetatable({}, { __index = function(_, k) local v = ABOVE[k]; if v ~= nil then return v end; return B[k] end })
+		above_backends[B] = P
 	end
-	P.rect_gradient = function() end
-	P.rect_filled = function() end
 	-- they are chrome: they take the mode the UI shows at once, as the frame does, so a
 	-- frame of the UI stays right while the sky eases under it (M.tick)
 	local s = setmetatable({ mode = mode.to }, { __index = above_values })

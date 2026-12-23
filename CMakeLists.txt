@@ -37,10 +37,12 @@ set(VENDOR   ${CMAKE_SOURCE_DIR}/vendor)
 if(WIN32)
     set(LUA_SRC     ${VENDOR}/luajit/src)
     set(LUAJIT_LIB  ${VENDOR}/luajit/lib/libluajit-5.1.a)
+    set(LUAJIT_EXE  ${VENDOR}/luajit/bin/luajit.exe)
 else()
     set(LUNAR_LUAJIT_PREFIX /usr/local CACHE PATH "Prefix of the system LuaJIT 2.1 installation")
     set(LUA_SRC     ${LUNAR_LUAJIT_PREFIX}/include/luajit-2.1)
     set(LUAJIT_LIB  ${LUNAR_LUAJIT_PREFIX}/lib/libluajit-5.1.a)
+    set(LUAJIT_EXE  ${LUNAR_LUAJIT_PREFIX}/bin/luajit)
 endif()
 set(IUP_DIR  ${VENDOR}/iup)
 set(IM_DIR   ${VENDOR}/im)
@@ -269,6 +271,7 @@ add_custom_command(
             ${CMAKE_SOURCE_DIR}/scripts/embed_lua.py
             ${LUA_MAIN}
             ${CMAKE_SOURCE_DIR}/src/lua_bundle.h
+            --luajit ${LUAJIT_EXE}
             --scan  ${CMAKE_SOURCE_DIR}/src/lua  ${CMAKE_SOURCE_DIR}/src/lua/core/classes
             --scan  ${CMAKE_SOURCE_DIR}/src/lua  ${CMAKE_SOURCE_DIR}/src/lua/core/classes/host
             --scan  ${CMAKE_SOURCE_DIR}/src/lua  ${CMAKE_SOURCE_DIR}/src/lua/core/ui
@@ -305,6 +308,7 @@ add_custom_command(
             --preload logging.rolling_file ${LUAROCKS_SHARE}/logging/rolling_file.lua
     DEPENDS ${LUA_MAIN}
             ${CMAKE_SOURCE_DIR}/scripts/embed_lua.py
+            ${CMAKE_SOURCE_DIR}/scripts/compile_lua.lua
             ${LUA_MIDDLECLASS}
             ${LSOCK_LUA}/socket.lua
             ${LSOCK_LUA}/url.lua
@@ -393,10 +397,24 @@ add_executable(Lunar WIN32
     vendor/imgui/imgui_demo.cpp
     vendor/cimgui/cimgui.cpp
 )
+# The D3D11 shaders, compiled now so the app doesn't at startup.
+add_executable(compile_shaders src/cpp/compile_shaders.cpp)
+target_link_libraries(compile_shaders PRIVATE d3dcompiler)
+target_link_options(compile_shaders PRIVATE -static)
+add_custom_command(
+    OUTPUT ${CMAKE_BINARY_DIR}/generated/lunar_shaders.h
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/generated
+    COMMAND compile_shaders ${CMAKE_BINARY_DIR}/generated/lunar_shaders.h
+    DEPENDS compile_shaders
+    COMMENT "Compiling shaders"
+)
+target_sources(Lunar PRIVATE ${CMAKE_BINARY_DIR}/generated/lunar_shaders.h)
+target_include_directories(Lunar PRIVATE ${CMAKE_BINARY_DIR}/generated)
 # cimgui: Dear ImGui's C API, exported from the exe for LuaJIT's FFI (core.imgui.cimgui).
 # The demo window is compiled out; imgui_demo.cpp then only supplies empty stubs.
 # IMGUI_DISABLE_OBSOLETE_FUNCTIONS: cimgui.h is generated with it, and struct layouts must match.
-target_compile_definitions(Lunar PRIVATE IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_OBSOLETE_FUNCTIONS=1)
+target_compile_definitions(Lunar PRIVATE IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_OBSOLETE_FUNCTIONS=1
+    IMGUI_IMPL_WIN32_DISABLE_GAMEPAD)   # nothing reads a gamepad, and looking for one costs startup time
 add_dependencies(Lunar embed_lua)
 add_dependencies(Lunar embed_images)
 set_target_properties(Lunar PROPERTIES ENABLE_EXPORTS TRUE)
@@ -405,10 +423,13 @@ target_include_directories(Lunar PRIVATE
     ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/vendor/imgui ${CMAKE_SOURCE_DIR}/vendor/cimgui)
 target_link_libraries(Lunar PRIVATE
     lua_static lfs_static cjson_static luasec_static luasocket_static
-    openssl_ssl openssl_crypto d3d11 dxgi d3dcompiler gdi32 dwmapi imm32 comdlg32
+    openssl_ssl openssl_crypto d3d11 dxgi gdi32 dwmapi imm32 comdlg32
     ole32 oleaut32 shell32 uuid user32 ws2_32 crypt32)
 target_link_options(Lunar PRIVATE -static -static-libgcc -static-libstdc++
-    $<$<CONFIG:Release>:-s> -Wl,--export-all-symbols)
+    $<$<CONFIG:Release>:-s> $<$<CONFIG:Release>:-Wl,--gc-sections>
+    ${CMAKE_SOURCE_DIR}/src/LunarImGui.def)
+set_property(TARGET Lunar APPEND PROPERTY LINK_DEPENDS ${CMAKE_SOURCE_DIR}/src/LunarImGui.def)
+target_compile_options(Lunar PRIVATE $<$<CONFIG:Release>:-ffunction-sections -fdata-sections>)
 # The icon and version resource, as the IUP build has them.
 target_sources(Lunar PRIVATE assets/Lunar.rc)
 configure_file(${CMAKE_SOURCE_DIR}/assets/lunar_version.h.in ${CMAKE_BINARY_DIR}/generated/lunar_version.h @ONLY)

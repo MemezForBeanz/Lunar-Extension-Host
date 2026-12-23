@@ -28,6 +28,7 @@
 #include <lauxlib.h>
 #include <lualib.h>
 
+#include "jit_limits.h"
 #include "lua_bundle.h"  /* preload_lua_modules(); LUA_MAIN_SCRIPT is the desktop app's */
 
 /* Backend module openers */
@@ -288,6 +289,7 @@ int main(int argc, char **argv)
         return 1;
     }
     luaL_openlibs(L);
+    set_jit_limits(L);
 
     /* Register backend C modules */
 #ifdef _WIN32

@@ -40,14 +40,14 @@ end
 -- Natural sizes depend on descendants; inherited FONT/EXPAND changes also affect
 -- descendants. Keep placement independently dirty, since geometry may change
 -- without changing a subtree's natural size.
+local function invalidate_subtree(e)
+	local s = STATE[e]; if not s then return end
+	s.data.natural_dirty, s.data.place_dirty = true, true
+	s.data.min_w, s.data.min_h = nil, nil
+	for _,c in ipairs(s.children) do invalidate_subtree(c) end
+end
 function M.invalidate(el, inherited)
-	local function down(e)
-		local s = STATE[e]; if not s then return end
-		s.data.natural_dirty, s.data.place_dirty = true, true
-		s.data.min_w, s.data.min_h = nil, nil
-		for _,c in ipairs(s.children) do down(c) end
-	end
-	if inherited then down(el) end
+	if inherited then invalidate_subtree(el) end
 	while el do
 		local s = STATE[el]; if not s then break end
 		s.data.natural_dirty, s.data.place_dirty = true, true

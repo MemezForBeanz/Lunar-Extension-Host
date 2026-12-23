@@ -26,4 +26,19 @@ describe("Kit state icons",function()
   button:flat_action(); assert.is_true(changed); assert.equals("open",icon:state())
   button:flat_action(); assert.is_false(changed); assert.equals("closed",icon:state()); icon:destroy()
  end)
+ -- Both used to repaint on a theme change, and the last one (in no fixed order) won.
+ it("takes the icon over from a bound one",function()
+  local button={}
+  Kit.bindIcon(iup,button,"play--outline")
+  button.IMAGEINACTIVE="faded"
+  local icon=StateIcon.new(iup,{kind="run"}):attach(button,"IMAGE")
+  assert.is_nil(button._IUPLUNAR_KITICON); assert.is_nil(button.IMAGEINACTIVE)
+  icon:destroy()
+ end)
+ it("leaves an icon bound to another attribute alone",function()
+  local button={}
+  Kit.bindIcon(iup,button,"search",{attribute="TABIMAGE"})
+  local icon=StateIcon.new(iup,{kind="run"}):attach(button,"IMAGE")
+  assert.is_truthy(button._IUPLUNAR_KITICON); icon:destroy()
+ end)
 end)

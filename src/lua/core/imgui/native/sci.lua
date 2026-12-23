@@ -12,24 +12,6 @@ local function st_of(el)
 	return st
 end
 local function clamp(d, p) return math.max(0, math.min(#d.text, math.floor(tonumber(p) or 0))) end
-local function line_start(s, line)
-	if line < 0 then return -1 end
-	local p = 1
-	for _ = 1, line do
-		p = s:find("\n", p, true)
-		if not p then return #s end
-		p = p + 1
-	end
-	return p - 1
-end
-local function line_end(s, line)
-	local p = line_start(s, line)
-	if p < 0 then return -1 end
-	local n = s:find("\n", p + 1, true)
-	return n and n - 1 or #s
-end
-local function line_count(s) return select(2, s:gsub("\n", "\n")) + 1 end
-local function line_of(s, p) return select(2, s:sub(1, clamp({ text = s }, p)):gsub("\n", "\n")) end
 local function char_width(el)
 	local st = Element.state(el)
 	local cw, ch = Scintilla._style_font(el, st, 32):charsize()
@@ -51,10 +33,9 @@ local function utf8_next(s, p)
 	if not b then return #s end
 	return math.min(#s, p + utf8_size(b))
 end
-local function visual_column(el, s, p, tab)
-	local start = line_start(s, line_of(s, p))
-	local col, i = 0, start + 1
-	tab = tonumber(tab) or 4
+local function visual_column(d, p)
+	local s, col, i = d.text, 0, d.doc:line_start(d.doc:line_from_position(p)) + 1
+	local tab = tonumber(d.tab_width) or 4
 	while i <= p do
 		local b = s:byte(i)
 		if b == 9 then col = col + (tab - col % tab) else col = col + 1 end
@@ -162,7 +143,8 @@ function M.send(el, msg, w, l)
 		d.caret, d.anchor = next, next
 		if moved then
 			Scintilla._ensure_caret_visible(el, st)
-			Element.call(el, "CARET_CB", line_of(text, d.caret), d.caret - line_start(text, line_of(text, d.caret)), d.caret)
+			local line = d.doc:line_from_position(d.caret)
+			Element.call(el, "CARET_CB", line, d.caret - d.doc:line_start(line), d.caret)
 		end
 		return 0
 	elseif msg == 2160 then d.anchor, d.caret = clamp(d, w), clamp(d, l); return 0 -- SETSEL
@@ -213,21 +195,22 @@ function M.send(el, msg, w, l)
 	elseif msg == 2152 then return d.first_line or 0
 	elseif msg == 2164 then
 		local p = clamp(d, l)
-		return visual_column(el, text, p, d.tab_width) * char_width(el) - (d.x_offset or 0) + (d.margin_width[0] or 0) + (d.margin_width[1] or 0)
+		return visual_column(d, p) * char_width(el) - (d.x_offset or 0) + (d.margin_width[0] or 0) + (d.margin_width[1] or 0)
 	elseif msg == 2165 then
 		-- POINTYFROMPOSITION / TEXTHEIGHT: lines are the font's height apart
-		return (line_of(text, clamp(d, l)) - (d.first_line or 0)) * select(2, char_width(el))
+		return (d.doc:line_from_position(clamp(d, l)) - (d.first_line or 0)) * select(2, char_width(el))
 	elseif msg == 2279 then return select(2, char_width(el))
 	elseif msg == 2264 then d.dwell_time = tonumber(w) or 10000000; return 0 -- SETMOUSEDWELLTIME
 	elseif msg == 2265 then return d.dwell_time or 10000000 -- GETMOUSEDWELLTIME
 	elseif msg == 2276 then return text_width(el, l, w)
 	elseif msg == 2023 then -- POSITIONFROMPOINTCLOSE; l is y, w is x
-		local cw, ch = char_width(el); local line = math.max(0, math.min(line_count(text) - 1, (d.first_line or 0) + math.floor((tonumber(l) or 0) / ch)))
+		local cw, ch = char_width(el); local line = math.max(0, math.min(d.doc:lines_total() - 1, (d.first_line or 0) + math.floor((tonumber(l) or 0) / ch)))
 		local margin = (d.margin_width[0] or 0) + (d.margin_width[1] or 0) + 4
 		local target = math.max(0, math.floor(((w or 0) + (d.x_offset or 0) - margin) / cw))
-		local i, col = line_start(text, line) + 1, 0
-		while i <= line_end(text, line) and col < target do local b = text:byte(i); col = col + (b == 9 and (d.tab_width - col % d.tab_width) or 1); i = i + utf8_size(b) end
-		return math.min(i - 1, line_end(text, line))
+		local i, col = d.doc:line_start(line) + 1, 0
+		local finish = d.doc:line_end(line)
+		while i <= finish and col < target do local b = text:byte(i); col = col + (b == 9 and (d.tab_width - col % d.tab_width) or 1); i = i + utf8_size(b) end
+		return math.min(i - 1, finish)
 	elseif msg == 2266 then return word_boundary(text, clamp(d, w), false)
 	elseif msg == 2267 then return word_boundary(text, clamp(d, w), true)
 	elseif msg == 2530 then d.margin_text = d.margin_text or {}; d.margin_text[w] = tostring(l or ""); return 0

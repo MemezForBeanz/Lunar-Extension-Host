@@ -10,16 +10,11 @@ local Wrap = require("core.imgui.scintilla.wrap")
 local M = {}
 local yes = Element.isTrue -- iupStrBoolean
 local function attr(e, n) return Element.getAttribute(e, n) end
-local function line_start(s, line)
-	local p = 1
-	for _ = 1, line do p = s:find("\n", p, true); if not p then return #s end; p = p + 1 end
-	return p - 1
-end
-local function line_from(s, pos) return select(2, s:sub(1, pos):gsub("\n", "\n")) end
-local function line_end(s, line)
-	local p = line_start(s, line); local n = s:find("\n", p + 1, true)
-	return n and n - 1 or #s
-end
+-- Line lookups go through the document's index of line starts, never through the text.
+local function line_start(d, line) return d.doc:line_start(line) end
+local function line_from(d, pos) return d.doc:line_from_position(pos) end
+local function line_end(d, line) return d.doc:line_end(line) end
+local function line_count(d) return d.doc:lines_total() end
 local function utf8_next(s, p)
 	local b = s:byte(p + 1)
 	if not b then return #s end
@@ -32,9 +27,9 @@ local function utf8_prev(s, p)
 	while p > 0 and (s:byte(p + 1) or 0) >= 128 and (s:byte(p + 1) or 0) < 192 do p = p - 1 end
 	return p
 end
-local function visual_column(s, p, tab)
-	local line = line_from(s, p); local i, col = line_start(s, line), 0
-	tab = tonumber(tab) or 4
+local function visual_column(d, p)
+	local s, i, col = d.text, line_start(d, line_from(d, p)), 0
+	local tab = tonumber(d.tab_width) or 4
 	while i < p do
 		local b = s:byte(i + 1)
 		col = col + (b == 9 and tab - col % tab or 1)
@@ -42,8 +37,9 @@ local function visual_column(s, p, tab)
 	end
 	return col
 end
-local function position_for_column(s, line, wanted, tab)
-	local p, col, finish = line_start(s, line), 0, line_end(s, line)
+local function position_for_column(d, line, wanted)
+	local s, tab = d.text, d.tab_width
+	local p, col, finish = line_start(d, line), 0, line_end(d, line)
 	while p < finish and col < wanted do
 		local b = s:byte(p + 1)
 		local width = b == 9 and tab - col % tab or 1
@@ -71,7 +67,6 @@ local function next_word_start(s, p, delta)
 	end
 	return p
 end
-local function line_count(s) return select(2, s:gsub("\n", "\n")) + 1 end
 local function bgr_to_rgb(v)
 	v = tonumber(v) or 0
 	return string.format("%d %d %d", v % 256, math.floor(v / 256) % 256, math.floor(v / 65536) % 256)
@@ -195,13 +190,13 @@ local function draw(e, st, dc, rt)
 	dc:clip_push(st.x, st.y, st.w, st.h)
 	local first = st.data.first_line or 0
 	local margin = (tonumber(st.data.margin_width[0] or 0) or 0) + (tonumber(st.data.margin_width[1] or 0) or 0)
-	local text = st.data.text
-	local lines = {}
-	for line in (text .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
-	local caret_line = line_from(text, st.data.caret)
-	for i = first + 1, math.min(#lines, first + math.ceil(st.h / ch) + 1) do
+	local doc = st.data.doc
+	local full_lines_only = attr(e, "FULLLINESONLY") == "YES"
+	local tracking = st.data.scroll_width_tracking and st.data.scroll_width_tracking ~= 0
+	local caret_line = line_from(st.data, st.data.caret)
+	for i = first + 1, math.min(doc:lines_total(), first + math.ceil(st.h / ch) + 1) do
 		local y = st.y + (i - first - 1) * ch
-		if attr(e, "FULLLINESONLY") == "YES" and y + ch > st.y + st.h then break end
+		if full_lines_only and y + ch > st.y + st.h then break end
 		-- SCI_SETCARETLINEBACK (CodeView themes it), then the IUP attribute, then Scintilla's default
 		if st.data.caret_line_visible and i - 1 == caret_line then dc:fill(st.x, y, st.w, ch, st.data.caret_line_back or attr(e, "CARETLINEBACKCOLOR") or "240 240 240") end
 		for _, mark in ipairs(st.data.doc.marks[i - 1] or {}) do
@@ -219,9 +214,9 @@ local function draw(e, st, dc, rt)
 				draw_marker(dc, st.data, marker, st.x + (st.data.margin_width[0] or 0) + 7, y, ch)
 			end
 		end
-		local p = line_start(text, i - 1)
+		local p = line_start(st.data, i - 1)
 		local x = st.x + margin + 4 - (st.data.x_offset or 0)
-		local line = lines[i]
+		local line = doc:line_text(i - 1)
 		local sa, sb = math.min(st.data.anchor, st.data.caret), math.max(st.data.anchor, st.data.caret)
 		local ls, le = p, p + #line
 		if sa < le and sb > ls then
@@ -229,37 +224,32 @@ local function draw(e, st, dc, rt)
 			dc:fill(st.x + margin + 4 + from * cw - (st.data.x_offset or 0), y,
 				math.max(cw, (to - from) * cw), ch, st.data.sel_back or attr(e, "SELBACK") or "100 140 220")
 		end
-		local at = 1
-		while at <= #line do
-			-- the first character of the run (one byte, or a whole UTF-8 sequence)
-			local q = at + 1
-			local n = line:byte(at)
-			if n and n >= 192 then while line:byte(q) and line:byte(q) >= 128 and line:byte(q) < 192 do q = q + 1 end end
-			local c = line:sub(at, q - 1)
-			local style = style_at(st, p + at - 1)
-			local run = c
-			local nextat = q
-			while nextat <= #line and style_at(st, p + nextat - 1) == style do
+		doc:ensure_styled_to(p + #line)
+		local styles, at = doc.styles, 1
+		-- past the right edge there is nothing to see, only the width to learn
+		while at <= #line and (tracking or x < st.x + st.w) do
+			local style = styles[p + at - 1]
+			local nextat = at
+			repeat -- a run: whole characters of one style
 				local byte = line:byte(nextat)
-				local size = byte and byte < 128 and 1 or byte and byte < 224 and 2 or byte and byte < 240 and 3 or 4
-				local nq = math.min(#line + 1, nextat + size)
-				run = run .. line:sub(nextat, nq - 1); nextat = nq
-			end
+				nextat = nextat + (byte < 192 and 1 or byte < 224 and 2 or byte < 240 and 3 or 4)
+			until nextat > #line or styles[p + nextat - 1] ~= style
+			local run = line:sub(at, nextat - 1)
 			local sc = st.data.style[style] or fg
 			local sf = style_font(e, st, style)
 			dc:text(run, x, y, math.max(cw, st.w - (x - st.x)), ch, sc, sf, { clip = true })
 			x = x + sf:measure(run); at = nextat
 		end
-		if st.data.scroll_width_tracking and st.data.scroll_width_tracking ~= 0 then
+		if tracking then
 			st.data.scroll_width = math.max(st.data.scroll_width or 0, x - st.x - margin - 4 + (st.data.x_offset or 0))
 		end
 	end
 	for indic, ranges in pairs(st.data.indicators or {}) do
 		local c = st.data.indic_fore[indic] or "220 70 70"
 		for _, range in ipairs(ranges) do
-			local line = line_from(text, range[1])
+			local line = line_from(st.data, range[1])
 			if line >= first then
-				local x = st.x + margin + 4 + (range[1] - line_start(text, line)) * cw - (st.data.x_offset or 0)
+				local x = st.x + margin + 4 + (range[1] - line_start(st.data, line)) * cw - (st.data.x_offset or 0)
 				local width = math.max(cw, (range[2] - range[1]) * cw)
 				if st.data.indic_style[indic] == 7 then
 					dc:rect(x, st.y + (line - first) * ch, width, ch, c, { thickness = 1 })
@@ -270,7 +260,7 @@ local function draw(e, st, dc, rt)
 		end
 	end
 	if rt and rt.focused and rt.focused() == e then
-		local ln, col = line_from(text, st.data.caret), st.data.caret - line_start(text, line_from(text, st.data.caret))
+		local ln, col = line_from(st.data, st.data.caret), st.data.caret - line_start(st.data, line_from(st.data, st.data.caret))
 		dc:line(st.x + margin + 4 + col * cw - (st.data.x_offset or 0), st.y + (ln - first) * ch,
 			st.x + margin + 4 + col * cw - (st.data.x_offset or 0), st.y + (ln - first + 1) * ch, attr(e, "CARETCOLOR") or fg, 1)
 	end
@@ -312,7 +302,7 @@ end
 local function ensure_caret_visible(e, st)
 	local d = st.data; local f = style_font(e, st, 32); local _, ch = f:charsize()
 	local visible = math.max(1, tonumber(attr(e, "VISIBLELINES")) or math.floor(st.h / ch))
-	local line = line_from(d.text, d.caret)
+	local line = line_from(d, d.caret)
 	if (d.wrap or 0) ~= 0 then
 		local wrap = layout(e, st)
 		line = wrap:position(d.caret)
@@ -323,7 +313,7 @@ local function ensure_caret_visible(e, st)
 		d.first_line = math.max(0, line - visible + 1); Element.call(e, "UPDATEVSCROLL_CB")
 	end
 	if (d.wrap or 0) ~= 0 then d.x_offset = 0; return end
-	local col = visual_column(d.text, d.caret, d.tab_width)
+	local col = visual_column(d, d.caret)
 	local cols = math.max(1, tonumber(attr(e, "VISIBLECOLUMNS")) or math.floor(st.w / f:charsize()))
 	if col < (d.x_offset or 0) then d.x_offset = col; Element.call(e, "UPDATEHSCROLL_CB")
 	elseif col >= (d.x_offset or 0) + cols then
@@ -336,8 +326,8 @@ local function caret_changed(e, st, old)
 	local d = st.data
 	if old == d.caret then return end
 	ensure_caret_visible(e, st)
-	local line = line_from(d.text, d.caret)
-	Element.call(e, "CARET_CB", line, d.caret - line_start(d.text, line), d.caret)
+	local line = line_from(d, d.caret)
+	Element.call(e, "CARET_CB", line, d.caret - line_start(d, line), d.caret)
 end
 
 local function readonly(e, st)
@@ -354,10 +344,10 @@ local function move_vertical(e, st, direction, extend)
 		if not extend then d.anchor = d.caret end
 		return
 	end
-	local d = st.data; local line = line_from(d.text, d.caret)
-	d.last_x = d.last_x or visual_column(d.text, d.caret, d.tab_width)
-	local target = math.max(0, math.min(line_count(d.text) - 1, line + direction))
-	d.caret = position_for_column(d.text, target, d.last_x, d.tab_width)
+	local d = st.data; local line = line_from(d, d.caret)
+	d.last_x = d.last_x or visual_column(d, d.caret)
+	local target = math.max(0, math.min(line_count(d) - 1, line + direction))
+	d.caret = position_for_column(d, target, d.last_x)
 	if not extend then d.anchor = d.caret end
 end
 
@@ -411,7 +401,7 @@ local function event(e, st, ev, rt)
 		else
 			local delta = ev.dy or 0
 			local lines = math.max(1, math.floor(math.abs(delta) * 3))
-			d.first_line = math.max(0, math.min(((d.wrap or 0) ~= 0 and layout(e, st):visible(d.doc:lines_total()) or line_count(d.text)) - 1, (d.first_line or 0) + (delta < 0 and lines or -lines)))
+			d.first_line = math.max(0, math.min(((d.wrap or 0) ~= 0 and layout(e, st):visible(d.doc:lines_total()) or line_count(d)) - 1, (d.first_line or 0) + (delta < 0 and lines or -lines)))
 			Element.call(e, "UPDATEVSCROLL_CB")
 		end
 		return true
@@ -420,8 +410,8 @@ local function event(e, st, ev, rt)
 		if (st.data.wrap or 0) ~= 0 then ch = layout(e, st).ch end
 		local line = math.max(0, (st.data.first_line or 0) + math.floor((ev.ly or 0) / ch))
 		local col = math.max(0, math.floor(((ev.lx or 0) - (st.data.margin_width[0] or 0) - (st.data.margin_width[1] or 0) + (st.data.x_offset or 0)) / cw))
-		local p, visual = line_start(st.data.text, line), 0
-		while p < line_end(st.data.text, line) and visual < col do
+		local p, visual = line_start(st.data, line), 0
+		while p < line_end(st.data, line) and visual < col do
 			local byte = st.data.text:byte(p + 1)
 			visual = visual + (byte == 9 and (st.data.tab_width - visual % st.data.tab_width) or 1)
 			p = utf8_next(st.data.text, p)
@@ -437,9 +427,9 @@ local function event(e, st, ev, rt)
 			st.data.anchor, st.data.caret = left, right
 		-- Editor::ButtonDown: a click right after a double click on the same line is the triple
 		elseif st.data.last_double and st.data.last_click_line == line and st.data.last_click + 0.45 >= now then
-			st.data.anchor, st.data.caret = line_start(st.data.text, line), line_end(st.data.text, line)
+			st.data.anchor, st.data.caret = line_start(st.data, line), line_end(st.data, line)
 		else
-			st.data.caret = math.min(line_end(st.data.text, line), p)
+			st.data.caret = math.min(line_end(st.data, line), p)
 			if not extend then st.data.anchor = st.data.caret end
 		end
 		st.data.last_click = now
@@ -455,14 +445,14 @@ local function event(e, st, ev, rt)
 		if (st.data.wrap or 0) ~= 0 then ch = layout(e, st).ch end
 		local line = math.max(0, (st.data.first_line or 0) + math.floor((ev.ly or 0) / ch))
 		if ev.ly and ev.ly < 0 then st.data.first_line = math.max(0, st.data.first_line - 1)
-		elseif ev.ly and ev.ly > st.h then st.data.first_line = math.min(line_count(st.data.text) - 1, st.data.first_line + 1) end
+		elseif ev.ly and ev.ly > st.h then st.data.first_line = math.min(line_count(st.data) - 1, st.data.first_line + 1) end
 		local col = math.max(0, math.floor(((ev.lx or 0) - (st.data.margin_width[0] or 0) - (st.data.margin_width[1] or 0) + (st.data.x_offset or 0)) / f:charsize()))
-		local p, visual = line_start(st.data.text, line), 0
-		while p < line_end(st.data.text, line) and visual < col do
+		local p, visual = line_start(st.data, line), 0
+		while p < line_end(st.data, line) and visual < col do
 			local b = st.data.text:byte(p + 1); visual = visual + (b == 9 and st.data.tab_width - visual % st.data.tab_width or 1); p = utf8_next(st.data.text, p)
 		end
 		if (st.data.wrap or 0) ~= 0 then local wrap, margin = layout(e, st); p = wrap:hit((st.data.first_line or 0) + math.floor((ev.ly or 0) / ch), (ev.lx or 0) - margin); line = st.data.doc:line_from_position(p) end
-		local old = st.data.caret; st.data.caret = math.min(line_end(st.data.text, line), p); caret_changed(e, st, old)
+		local old = st.data.caret; st.data.caret = math.min(line_end(st.data, line), p); caret_changed(e, st, old)
 		return true
 	elseif ev.type == "release" then
 		st.data.dragging = false
@@ -511,14 +501,14 @@ local function event(e, st, ev, rt)
 			local p = ctrl and next_word_start(st.data.text, st.data.caret, 1) or utf8_next(st.data.text, st.data.caret); delete_range(e, st, a, b == a and p or b)
 		elseif k == iup.K_TAB then
 			if a ~= b and shift then
-				local start = line_start(st.data.text, line_from(st.data.text, a))
-				local stop = line_end(st.data.text, line_from(st.data.text, b))
+				local start = line_start(st.data, line_from(st.data, a))
+				local stop = line_end(st.data, line_from(st.data, b))
 				local block = st.data.text:sub(start + 1, stop)
 				block = block:gsub("\n\t", "\n"):gsub("^\t", "")
 				emit_action(e, st, block, start, stop)
 			elseif a ~= b then
-				local start = line_start(st.data.text, line_from(st.data.text, a))
-				local stop = line_end(st.data.text, line_from(st.data.text, b))
+				local start = line_start(st.data, line_from(st.data, a))
+				local stop = line_end(st.data, line_from(st.data, b))
 				local block = "\t" .. st.data.text:sub(start + 1, stop):gsub("\n", "\n\t")
 				emit_action(e, st, block, start, stop)
 			elseif not readonly(e, st) then emit_action(e, st, "\t", a, b) end

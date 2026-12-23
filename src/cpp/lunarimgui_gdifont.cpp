@@ -26,11 +26,35 @@ struct FontSource {
     bool italic = false;
     float upm = 2048.0f;
     float hhea_span = 2048.0f;
+    /* the sizes in use, newest last: making a font for every glyph cost more than drawing it */
+    struct Sized { int height; HFONT font; };
+    std::vector<Sized> sized;
+    FontSource() = default;
+    FontSource(const FontSource &) = delete;
+    FontSource &operator=(const FontSource &) = delete;
+    ~FontSource() { for (Sized &s : sized) DeleteObject(s.font); }
 };
 
 struct FontDataRef { std::string path; };
 std::unordered_map<void *, FontDataRef> g_data;
 HDC g_dc = nullptr;
+
+/* One 32-bit bitmap every glyph is drawn in, grown when a glyph is larger. */
+struct Scratch { HBITMAP dib = nullptr; unsigned char *bits = nullptr; int w = 0, h = 0; } g_scratch;
+
+bool scratch_fit(int w, int h) {
+    if (g_scratch.dib && w <= g_scratch.w && h <= g_scratch.h) return true;
+    w = std::max((w + 63) & ~63, g_scratch.w); h = std::max((h + 63) & ~63, g_scratch.h);
+    BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+    bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h; bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+    void *bits = nullptr;
+    HBITMAP dib = CreateDIBSection(g_dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!dib || !bits) { if (dib) DeleteObject(dib); return false; }
+    if (g_scratch.dib) DeleteObject(g_scratch.dib);
+    g_scratch.dib = dib; g_scratch.bits = (unsigned char *)bits; g_scratch.w = w; g_scratch.h = h;
+    return true;
+}
 
 uint16_t be16(const unsigned char *p) { return (uint16_t)((p[0] << 8) | p[1]); }
 int16_t be16s(const unsigned char *p) { return (int16_t)be16(p); }
@@ -105,11 +129,17 @@ FontSource *source_from(ImFontConfig *src) {
     return out;
 }
 
-HFONT make_font(const FontSource *src, float size) {
+/* The source's font at `size`; the source keeps it. */
+HFONT font_at(FontSource *src, float size) {
     int height = std::max(1, (int)std::lround(size * src->upm / std::max(1.0f, src->hhea_span)));
     if (!g_dc) g_dc = CreateCompatibleDC(nullptr);
-    return CreateFontW(-height, 0, 0, 0, src->weight, src->italic, FALSE, FALSE, DEFAULT_CHARSET,
+    for (const FontSource::Sized &s : src->sized) if (s.height == height) return s.font;
+    HFONT hf = CreateFontW(-height, 0, 0, 0, src->weight, src->italic, FALSE, FALSE, DEFAULT_CHARSET,
         OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FF_DONTCARE | DEFAULT_PITCH, src->family.c_str());
+    if (!hf) return nullptr;
+    if (src->sized.size() >= 16) { DeleteObject(src->sized.front().font); src->sized.erase(src->sized.begin()); }
+    src->sized.push_back({height, hf});
+    return hf;
 }
 
 void debug_log(const char *what, const ImFontConfig *src, const FontSource *font) {
@@ -136,35 +166,35 @@ void loader_src_destroy(ImFontAtlas *, ImFontConfig *src) {
 
 bool loader_contains(ImFontAtlas *, ImFontConfig *src, ImWchar codepoint) {
     FontSource *font = source_from(src); if (!font) return false;
-    HFONT hf = make_font(font, src->SizePixels); if (!hf) return false;
+    HFONT hf = font_at(font, src->SizePixels); if (!hf) return false;
     HGDIOBJ old = SelectObject(g_dc, hf); WCHAR c = (WCHAR)codepoint; WORD glyph = 0;
     DWORD n = GetGlyphIndicesW(g_dc, &c, 1, &glyph, GGI_MARK_NONEXISTING_GLYPHS);
-    SelectObject(g_dc, old); DeleteObject(hf);
+    SelectObject(g_dc, old);
     return n == 1 && glyph != 0xFFFF;
 }
 
 bool loader_baked_init(ImFontAtlas *, ImFontConfig *src, ImFontBaked *baked, void *) {
     FontSource *font = source_from(src); if (!font) return false;
-    HFONT hf = make_font(font, baked->Size); if (!hf) return false;
+    HFONT hf = font_at(font, baked->Size); if (!hf) return false;
     HGDIOBJ old = SelectObject(g_dc, hf); TEXTMETRICW tm = {}; GetTextMetricsW(g_dc, &tm);
     baked->Ascent = (float)tm.tmAscent; baked->Descent = -(float)tm.tmDescent;
-    SelectObject(g_dc, old); DeleteObject(hf); return true;
+    SelectObject(g_dc, old); return true;
 }
 
 bool loader_glyph(ImFontAtlas *atlas, ImFontConfig *src, ImFontBaked *baked, void *, ImWchar codepoint,
                   ImFontGlyph *out, float *out_advance) {
     FontSource *font = source_from(src); if (!font) return false;
-    HFONT hf = make_font(font, baked->Size); if (!hf) return false;
+    HFONT hf = font_at(font, baked->Size); if (!hf) return false;
     HGDIOBJ old = SelectObject(g_dc, hf);
     WCHAR c = (WCHAR)codepoint; WORD glyph = 0;
     if (GetGlyphIndicesW(g_dc, &c, 1, &glyph, GGI_MARK_NONEXISTING_GLYPHS) != 1 || glyph == 0xFFFF) {
-        SelectObject(g_dc, old); DeleteObject(hf); return false;
+        SelectObject(g_dc, old); return false;
     }
     ABC abc = {}; if (!GetCharABCWidthsW(g_dc, c, c, &abc)) {
-        SelectObject(g_dc, old); DeleteObject(hf); return false;
+        SelectObject(g_dc, old); return false;
     }
     float advance = (float)(abc.abcA + abc.abcB + abc.abcC);
-    if (out_advance) { *out_advance = advance; SelectObject(g_dc, old); DeleteObject(hf); return true; }
+    if (out_advance) { *out_advance = advance; SelectObject(g_dc, old); return true; }
     /* IUP's Windows driver draws text with GDI's default quality, ClearType on a normal
      * desktop. Draw the glyph the same way, light on black in a DIB, and keep the mean of
      * its three subpixel coverages: the weight and hinting of IUP's text, as grayscale. */
@@ -173,36 +203,35 @@ bool loader_glyph(ImFontAtlas *atlas, ImFontConfig *src, ImFontBaked *baked, voi
     if (GetGlyphOutlineW(g_dc, c, GGO_METRICS, &gm, 0, nullptr, &mat) == GDI_ERROR || gm.gmBlackBoxX == 0 || gm.gmBlackBoxY == 0
         || c == L' ' || c == 0xA0) {
         out->Codepoint = codepoint; out->AdvanceX = advance; out->Visible = false;
-        SelectObject(g_dc, old); DeleteObject(hf); return true;
+        SelectObject(g_dc, old); return true;
     }
     const int pad = 2;
     int w = (int)gm.gmBlackBoxX + 2 * pad, h = (int)gm.gmBlackBoxY + 2 * pad;
-    BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-    bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h; bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
-    void *bits = nullptr;
-    HBITMAP dib = CreateDIBSection(g_dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (!dib || !bits) { if (dib) DeleteObject(dib); SelectObject(g_dc, old); DeleteObject(hf); return false; }
-    HGDIOBJ old_bmp = SelectObject(g_dc, dib);
-    memset(bits, 0, (size_t)w * h * 4);
+    if (!scratch_fit(w, h)) { SelectObject(g_dc, old); return false; }
+    HGDIOBJ old_bmp = SelectObject(g_dc, g_scratch.dib);
+    const size_t stride = (size_t)g_scratch.w * 4;
+    GdiFlush();
+    for (int y = 0; y < h; ++y) memset(g_scratch.bits + y * stride, 0, (size_t)w * 4);
     SetBkMode(g_dc, TRANSPARENT); SetTextColor(g_dc, RGB(255, 255, 255));
     SetTextAlign(g_dc, TA_BASELINE | TA_LEFT);
     /* the pixel (pad, pad) is the top left of the glyph's black box */
     TextOutW(g_dc, pad - gm.gmptGlyphOrigin.x, pad + gm.gmptGlyphOrigin.y, &c, 1);
     GdiFlush();
     std::vector<unsigned char> pixels((size_t)w * h);
-    const unsigned char *src_px = (const unsigned char *)bits;
-    for (int i = 0; i < w * h; ++i)
-        pixels[(size_t)i] = (unsigned char)((src_px[i * 4] + src_px[i * 4 + 1] + src_px[i * 4 + 2] + 1) / 3);
-    SelectObject(g_dc, old_bmp); DeleteObject(dib);
+    for (int y = 0; y < h; ++y) {
+        const unsigned char *px = g_scratch.bits + y * stride;
+        unsigned char *to = pixels.data() + (size_t)y * w;
+        for (int x = 0; x < w; ++x, px += 4) to[x] = (unsigned char)((px[0] + px[1] + px[2] + 1) / 3);
+    }
+    SelectObject(g_dc, old_bmp);
     ImFontAtlasRectId id = ImFontAtlasPackAddRect(atlas, w, h);
-    if (id == ImFontAtlasRectId_Invalid) { SelectObject(g_dc, old); DeleteObject(hf); return false; }
+    if (id == ImFontAtlasRectId_Invalid) { SelectObject(g_dc, old); return false; }
     ImTextureRect *rect = ImFontAtlasPackGetRect(atlas, id);
     out->Codepoint = codepoint; out->AdvanceX = advance;
     out->X0 = (float)(gm.gmptGlyphOrigin.x - pad); out->Y0 = baked->Ascent - (float)(gm.gmptGlyphOrigin.y + pad);
     out->X1 = out->X0 + w; out->Y1 = out->Y0 + h; out->Visible = true; out->PackId = id;
     ImFontAtlasBakedSetFontGlyphBitmap(atlas, baked, src, out, rect, pixels.data(), ImTextureFormat_Alpha8, w);
-    SelectObject(g_dc, old); DeleteObject(hf); return true;
+    SelectObject(g_dc, old); return true;
 }
 
 }

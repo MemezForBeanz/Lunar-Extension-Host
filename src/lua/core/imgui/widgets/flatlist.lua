@@ -268,10 +268,10 @@ end
 --- iFlatListRemoveItem (start is 0-based, as in C)
 local function remove_items(st, start, remove_count)
 	local items = data(st).items
-	for _ = 1, remove_count do
-		if items[start + 1] == nil then break end
-		table.remove(items, start + 1)
-	end
+	local n = #items
+	if start < 0 or start >= n then return end
+	remove_count = math.min(remove_count, n - start)
+	for i = start + 1, n do items[i] = items[i + remove_count] end
 end
 
 local function new_item(title) return { title = title, selected = false } end
