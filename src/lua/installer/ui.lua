@@ -159,6 +159,8 @@ function M.run(backend, iup)
 				font = FONT,
 				themerole = "list_bordered",
 			})
+			-- A list is naturally as wide as its longest line, which would push the window's buttons out.
+			iup.SetAttribute(ext_list:widget(), "RASTERSIZE", WIDTH .. "x120")
 			ext_list:setItems(exts)
 			for i, e in ipairs(exts) do ext_list:setChecked(i, backend.defaults[e.id] ~= false) end
 			local all = button(iup, "Select all")
