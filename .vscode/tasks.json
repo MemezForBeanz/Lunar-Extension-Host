@@ -277,8 +277,6 @@
             "default": "ui_capture.lua",
             "options": [
                 "compositor_check.lua",
-                "gtk_compositor_probe.lua",
-                "gtk_overlay_probe.lua",
                 "layout_dump.lua",
                 "ldoc_wiki.lua",
                 "lsp_check.lua",
@@ -291,8 +289,7 @@
                 "tls_check.lua",
                 "ui_capture.lua",
                 "ui_demo.lua",
-                "ui_fixtures.lua",
-                "win32_overlay_probe.lua"
+                "ui_fixtures.lua"
             ]
         },
         {

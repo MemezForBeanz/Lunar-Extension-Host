@@ -16,6 +16,10 @@ Lunar is faster everywhere, most of all with many extensions and very long texts
   more memory with ten extensions.
 - **Starting programs no longer holds up the window:** extensions' background programs and
   update installs start on their own thread.
+- **Linux moves to the same interface as Windows:** the Linux packages now draw with
+  OpenGL (3.3 or newer) instead of GTK. File dialogs come from the desktop
+  (xdg-desktop-portal or zenity), and the tray icon needs a panel that shows one; without
+  it, closing the window quits Lunar. Video embedded in a page is not available on Linux yet.
 - **Fixes:** a main button's icon no longer changes between two versions when the theme
   changes; characters such as emoji that the font can't draw show a placeholder instead of
   an unrelated character; tooltips close on time without redrawing the window meanwhile;

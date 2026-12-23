@@ -119,7 +119,7 @@ local C = ffi.C
 
 -- Validate this module's hand-copied struct cdefs against the actual C sizeof()
 -- from the same NanoSVG headers the host exe was compiled against (svgicon.sizeofs,
--- see svgicon_wrap.c). A mismatch means the vendored NanoSVG version drifted from
+-- see src/c/libs/svgicon_sizes.c). A mismatch means the vendored NanoSVG version drifted from
 -- this file's cdef -- silently trusting it would corrupt memory the moment we walk
 -- shape/path pointers, so we refuse to enable the module instead.
 local function layout_matches()

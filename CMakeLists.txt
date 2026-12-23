@@ -2,8 +2,6 @@ cmake_minimum_required(VERSION 3.20)
 project(Lunar C CXX)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
-set(LUNAR_UI "IMGUI" CACHE STRING "GUI backend (IMGUI or IUP)")
-set_property(CACHE LUNAR_UI PROPERTY STRINGS IMGUI IUP)
 
 # Export compile_commands.json for VS Code IntelliSense
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -24,8 +22,8 @@ set(LUNAR_VERSION_PATCH ${CMAKE_MATCH_3})
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # Linux servers: build only lunar-cli (the headless host and script runner), with
-# no GTK, X11, fontconfig or IUP, so it configures on a machine without a desktop.
-option(LUNAR_HEADLESS "Linux: build only lunar-cli, without the GTK desktop app" OFF)
+# no SDL, OpenGL or fontconfig, so it configures on a machine without a desktop.
+option(LUNAR_HEADLESS "Linux: build only lunar-cli, without the desktop app" OFF)
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -44,8 +42,6 @@ else()
     set(LUAJIT_LIB  ${LUNAR_LUAJIT_PREFIX}/lib/libluajit-5.1.a)
     set(LUAJIT_EXE  ${LUNAR_LUAJIT_PREFIX}/bin/luajit)
 endif()
-set(IUP_DIR  ${VENDOR}/iup)
-set(IM_DIR   ${VENDOR}/im)
 set(NANOSVG_DIR ${VENDOR}/nanosvg)
 set(LFS_SRC  ${VENDOR}/luafilesystem/src)
 set(CJSON_SRC ${VENDOR}/lua-cjson)
@@ -166,7 +162,7 @@ target_include_directories(luasec_static PRIVATE
 )
 
 # ---------------------------------------------------------------------------
-# 5. CLI backend test harness (no IUP — pure console app)
+# 5. CLI backend test harness (no UI — pure console app)
 # ---------------------------------------------------------------------------
 if(WIN32)
     set(CLI_PLATFORM_SOURCES src/c/libs/subprocess_wrap.c src/c/platform/win32/process.c)
@@ -219,7 +215,7 @@ endif()
 
 
 # ---------------------------------------------------------------------------
-# 6. GUI executable (built separately — requires IUP)
+# 6. GUI executable (Dear ImGui: Direct3D 11 on Windows, SDL3/OpenGL 3 on Linux)
 # ---------------------------------------------------------------------------
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
@@ -237,14 +233,14 @@ set(LUA_MAIN        "${CMAKE_SOURCE_DIR}/src/lua/core/main.lua")
 set(LUA_MIDDLECLASS "${VENDOR}/luarocks-tree/share/lua/5.1/middleclass.lua")
 
 # LuaSocket's C cores (socket.core/mime.core) are statically linked and preloaded
-# in main.c, but its pure-Lua glue must also be embedded so require("socket.http")
+# in main_imgui.c, but its pure-Lua glue must also be embedded so require("socket.http")
 # resolves at runtime (the vendor/ tree is not shipped next to the exe). Only the
 # modules on the plain-HTTP path are needed; ssl.https is loaded lazily and unused.
 set(LSOCK_LUA "${VENDOR}/luasocket/src")
 
 # LuaSec's pure-Lua glue: ssl.lua registers the "ssl" module (over the ssl.core/
 # context/x509/config C modules, which are statically linked + preloaded in
-# main.c), and https.lua is the "ssl.https" transport BackendClient selects for
+# main_imgui.c), and https.lua is the "ssl.https" transport BackendClient selects for
 # https:// backends. Both are embedded so require() resolves them at runtime.
 set(LUASEC_LUA "${VENDOR}/luasec/src")
 
@@ -261,7 +257,7 @@ set(LUAROCKS_SHARE "${VENDOR}/luarocks-tree/share/lua/5.1")
 
 # copas (lunarmodules) + its pure-Lua deps (coxpcall, binaryheap, timerwheel).
 # These provide the cooperative async transport extensions use (core.lib.async) so
-# HTTP(S) I/O yields to the IUP main loop instead of blocking it. All are
+# HTTP(S) I/O yields to the UI main loop instead of blocking it. All are
 # Lua 5.1-ABI compatible (LuaJIT-safe); copas 3.x avoids the luasystem C dep.
 set(COPAS_LUA "${VENDOR}/copas")
 
@@ -336,41 +332,7 @@ add_custom_command(
 )
 add_custom_target(embed_lua DEPENDS ${CMAKE_SOURCE_DIR}/src/lua_bundle.h)
 
-# ---------------------------------------------------------------------------
-# 6b. Embedded bitmaps
-#     The window icon is decoded from PNG to raw RGBA at
-#     build time and compiled in (see src/c/libs/appimages_wrap.c). Doing this
-#     is what lets the exe drop the IM imaging library entirely -- iup.LoadImage
-#     on startup bitmaps was IM's only caller, and IM costs ~1 MB of TIFF/EXIF/
-#     JPEG/colour-space code plus a static libstdc++.
-#     embed_images.py uses only the Python standard library (no Pillow).
-# ---------------------------------------------------------------------------
-set(EMBEDDED_IMAGES_H ${CMAKE_SOURCE_DIR}/src/embedded_images.h)
-set(APP_IMAGE_ICON ${CMAKE_SOURCE_DIR}/assets/lunar-icon-32.png)
-
-add_custom_command(
-    OUTPUT  ${EMBEDDED_IMAGES_H}
-    COMMAND ${Python3_EXECUTABLE}
-            ${CMAKE_SOURCE_DIR}/scripts/embed_images.py
-            ${EMBEDDED_IMAGES_H}
-            lunar_icon_32=${APP_IMAGE_ICON}
-    DEPENDS ${CMAKE_SOURCE_DIR}/scripts/embed_images.py
-            ${APP_IMAGE_ICON}
-    COMMENT "Embedding startup bitmaps into embedded_images.h"
-)
-add_custom_target(embed_images DEPENDS ${EMBEDDED_IMAGES_H})
-
-# ---------------------------------------------------------------------------
-# IUP fork: build the core libiup.a from vendored + patched source under
-# vendor/iup-src (IUP 3.32 + Lunar gradient/rounded-corner/flat-scrollbar
-# patches). Only the core archive is rebuilt from source; the satellite
-# archives (controls/im/lua) remain the prebuilt 3.32 binaries and stay
-# ABI-compatible because our patches are purely additive (new symbols, no
-# signature changes). scripts/build-iup-fork.ps1 is incremental and only
-# rewrites the archive when a source actually changed.
-# ---------------------------------------------------------------------------
 if(WIN32)
-if(LUNAR_UI STREQUAL "IMGUI")
 add_executable(Lunar WIN32
     src/c/core/main_imgui.c
     src/c/platform/win32/host.c
@@ -416,7 +378,6 @@ target_include_directories(Lunar PRIVATE ${CMAKE_BINARY_DIR}/generated)
 target_compile_definitions(Lunar PRIVATE IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_OBSOLETE_FUNCTIONS=1
     IMGUI_IMPL_WIN32_DISABLE_GAMEPAD)   # nothing reads a gamepad, and looking for one costs startup time
 add_dependencies(Lunar embed_lua)
-add_dependencies(Lunar embed_images)
 set_target_properties(Lunar PROPERTIES ENABLE_EXPORTS TRUE)
 target_include_directories(Lunar PRIVATE
     ${LUA_SRC} ${NANOSVG_DIR} ${VENDOR} ${CMAKE_SOURCE_DIR}/include
@@ -430,7 +391,7 @@ target_link_options(Lunar PRIVATE -static -static-libgcc -static-libstdc++
     ${CMAKE_SOURCE_DIR}/src/LunarImGui.def)
 set_property(TARGET Lunar APPEND PROPERTY LINK_DEPENDS ${CMAKE_SOURCE_DIR}/src/LunarImGui.def)
 target_compile_options(Lunar PRIVATE $<$<CONFIG:Release>:-ffunction-sections -fdata-sections>)
-# The icon and version resource, as the IUP build has them.
+# The icon and version resource.
 target_sources(Lunar PRIVATE assets/Lunar.rc)
 configure_file(${CMAKE_SOURCE_DIR}/assets/lunar_version.h.in ${CMAKE_BINARY_DIR}/generated/lunar_version.h @ONLY)
 set_source_files_properties(assets/Lunar.rc PROPERTIES
@@ -444,243 +405,8 @@ if(LUNAR_DEV_BUILD)
         LUNAR_DEV_BUILD=1
         LUNAR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 endif()
-else()
-set(IUP_FORK_LIB ${CMAKE_SOURCE_DIR}/vendor/iup-src/build/libiup.a)
-add_custom_target(iup_fork ALL
-    COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File ${CMAKE_SOURCE_DIR}/scripts/build-iup-fork.ps1
-    BYPRODUCTS ${IUP_FORK_LIB}
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    COMMENT "Building IUP fork libiup.a from patched source (vendor/iup-src)"
-    VERBATIM
-    USES_TERMINAL
-)
-
-add_executable(Lunar WIN32
-    src/c/core/main.c
-    src/c/libs/native_resolver.c
-    src/c/platform/win32/host.c
-    src/c/libs/subprocess_wrap.c
-    src/c/platform/win32/process.c
-    src/c/libs/logscan.c
-    src/c/libs/compositor/blend.c
-    src/c/libs/compositor/compositor_lua.c
-    src/c/libs/compositor/win32.c
-    src/c/libs/winredraw_wrap.c
-    src/c/libs/winframe_wrap.c
-    src/c/libs/iupraw_wrap.c
-    src/c/libs/media_native.c
-    src/c/libs/themeapply_wrap.c
-    src/c/libs/nanosvg_impl.c
-    src/c/libs/svgicon_wrap.c
-    src/c/libs/pngimage_wrap.c
-    src/c/libs/appimages_wrap.c
-    assets/Lunar.rc
-)
-# The version resource reads its numbers from a generated header (a quoted string
-# define doesn't survive the trip through CMake to windres intact).
-configure_file(${CMAKE_SOURCE_DIR}/assets/lunar_version.h.in ${CMAKE_BINARY_DIR}/generated/lunar_version.h @ONLY)
-set_source_files_properties(assets/Lunar.rc PROPERTIES
-    INCLUDE_DIRECTORIES ${CMAKE_BINARY_DIR}/generated
-    OBJECT_DEPENDS "${CMAKE_BINARY_DIR}/generated/lunar_version.h;${CMAKE_SOURCE_DIR}/assets/lunar.ico")
-add_dependencies(Lunar embed_lua)
-add_dependencies(Lunar embed_images)
-add_dependencies(Lunar iup_fork)
-
-# IupScintilla, the text surface behind core.ui.CodeView (cmake/IupScintilla.cmake).
-# Without it CodeView falls back to a plain text box and the language features
-# that need line geometry (squiggles, hover, completion) are off.
-option(LUNAR_SCINTILLA "Build IupScintilla, the code view behind core.ui.CodeView" ON)
-set(LUNAR_SCINTILLA_TARGET "")
-if(LUNAR_SCINTILLA)
-    set(LUNAR_IUP_SOURCE ${CMAKE_SOURCE_DIR}/vendor/iup-src/iup)
-    include(${CMAKE_SOURCE_DIR}/cmake/IupScintilla.cmake)
-    target_sources(Lunar PRIVATE src/c/libs/scintilla_wrap.c)
-    target_compile_definitions(Lunar PRIVATE LUNAR_HAVE_SCINTILLA=1)
-endif()
-
-# Export the host's symbols (including the statically-linked Lua API) so that
-# loadable extension C modules (an extension's native/<name>.dll) can
-# resolve lua_*/luaL_* from the executable at load time.
-set_target_properties(Lunar PROPERTIES ENABLE_EXPORTS TRUE)
-
-target_include_directories(Lunar PRIVATE
-    ${LUA_SRC}
-    ${IUP_DIR}/include
-    ${NANOSVG_DIR}
-    ${VENDOR}
-    ${CMAKE_SOURCE_DIR}/include
-    ${CMAKE_SOURCE_DIR}/src
-)
-
-# IM (libim/libiupim/libimlua) is deliberately absent: its only caller was
-# iup.LoadImage() for two small PNGs, which are now compiled in as raw RGBA by
-# scripts/embed_images.py. Dropping it also removes the static libstdc++ and zlib
-# it required (IM is C++), so those are gone from the link line too.
-target_link_libraries(Lunar PRIVATE
-    lua_static
-    lfs_static
-    cjson_static
-    luasec_static
-    luasocket_static
-    openssl_ssl
-    openssl_crypto
-    ${LUNAR_SCINTILLA_TARGET}   # before the IUP archives it resolves against
-    ${IUP_DIR}/libiuplua51.a
-    ${IUP_DIR}/libiupluacontrols51.a
-    ${IUP_DIR}/libiupcontrols.a
-    ${IUP_FORK_LIB}
-    -luser32 -lgdi32 -lgdiplus -lcomdlg32 -lcomctl32
-    -lole32 -loleaut32 -luuid
-    -lws2_32 -lcrypt32
-)
-
-target_link_options(Lunar PRIVATE
-    -static -static-libgcc
-    $<$<CONFIG:Release>:-s>
-    $<$<CONFIG:Release>:-Wl,--gc-sections>
-)
-
-# Emit one section per function/object so --gc-sections above can drop the ones
-# nothing reaches. Only effective now that exports are limited to the .def list;
-# --export-all-symbols made every symbol a GC root.
-target_compile_options(Lunar PRIVATE
-    $<$<CONFIG:Release>:-ffunction-sections>
-    $<$<CONFIG:Release>:-fdata-sections>
-)
-
-# Export the host's Lua C API into the import library so plugin C modules
-# (an extension's native .dll) can bind it at load time, and so LuaJIT FFI code in the app can
-# resolve nsvg*/Iup* out of the running exe. src/Lunar.def names exactly
-# those symbols; --export-all-symbols would instead export all ~13,600 globals in
-# the binary (OpenSSL/IUP/LuaJIT internals) for 448 KB of .edata, and would also
-# defeat --gc-sections by making every symbol a GC root.
-#
-# LUNAR_EXPORT_ALL_SYMBOLS=ON switches back to exporting everything. That mode
-# exists for scripts/gen-exports.ps1, which has to link a binary in order to
-# enumerate the symbols that belong in the .def -- it cannot use the .def itself
-# without a chicken-and-egg problem. Do not ship a build made with it.
-option(LUNAR_DEV_BUILD
-    "Development build: prefer the repo's plugins/ folder and keep the default Lua module paths. Packaging (scripts/build.ps1) turns this OFF, which makes the host load code only from its own folder and trusted org packs."
-    ON)
-if(LUNAR_DEV_BUILD)
-    # LUNAR_SOURCE_DIR: where the repo is, so a dev build loads plugins/ straight
-    # from it whatever the build tree's depth (build/bin, build/win/bin, ...).
-    target_compile_definitions(Lunar PRIVATE
-        LUNAR_DEV_BUILD=1
-        LUNAR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-endif()
-
-option(LUNAR_EXPORT_ALL_SYMBOLS
-       "Export every global symbol instead of src/Lunar.def (harvest builds only)"
-       OFF)
-
-if(LUNAR_EXPORT_ALL_SYMBOLS)
-    target_link_options(Lunar PRIVATE -Wl,--export-all-symbols)
-else()
-    target_link_options(Lunar PRIVATE
-        "${CMAKE_SOURCE_DIR}/src/Lunar.def"
-    )
-    set_property(TARGET Lunar APPEND PROPERTY
-        LINK_DEPENDS "${CMAKE_SOURCE_DIR}/src/Lunar.def"
-    )
-endif()
-
-endif()
-elseif(NOT LUNAR_HEADLESS AND LUNAR_UI STREQUAL "IMGUI")
-include(cmake/ImGuiLinux.cmake)
 elseif(NOT LUNAR_HEADLESS)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(GTK3 REQUIRED IMPORTED_TARGET gtk+-3.0)
-pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
-
-set(IUP_LINUX_BUILD ${CMAKE_SOURCE_DIR}/vendor/iup-src-linux/build)
-set(IUP_LINUX_LIB ${IUP_LINUX_BUILD}/libiup.a)
-set(IUP_LINUX_LUA_LIB ${IUP_LINUX_BUILD}/libiuplua51.a)
-add_custom_target(iup_fork ALL
-    COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/scripts/build_iup.py
-            --luajit-prefix ${LUNAR_LUAJIT_PREFIX}
-    BYPRODUCTS ${IUP_LINUX_LIB} ${IUP_LINUX_LUA_LIB}
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    COMMENT "Building patched IUP and IupLua for GTK3"
-    VERBATIM
-    USES_TERMINAL
-)
-
-set(LUNAR_DYNAMIC_LIST ${CMAKE_BINARY_DIR}/lunar-dynamic.list)
-set(LUNAR_UNDEFINED_RSP ${CMAKE_BINARY_DIR}/lunar-undefined.rsp)
-add_custom_command(
-    OUTPUT ${LUNAR_DYNAMIC_LIST} ${LUNAR_UNDEFINED_RSP}
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/gen_dynamic_list.py
-        ${CMAKE_SOURCE_DIR}/src/Lunar.def
-        ${LUNAR_DYNAMIC_LIST} ${LUNAR_UNDEFINED_RSP}
-    DEPENDS ${CMAKE_SOURCE_DIR}/scripts/gen_dynamic_list.py
-        ${CMAKE_SOURCE_DIR}/src/Lunar.def
-    VERBATIM
-)
-add_custom_target(lunar_exports DEPENDS ${LUNAR_DYNAMIC_LIST} ${LUNAR_UNDEFINED_RSP})
-
-add_executable(Lunar
-    src/c/core/main.c
-    src/c/platform/posix/host.c
-    src/c/libs/native_resolver.c
-    src/c/platform/posix/process.c
-    src/c/libs/logscan.c
-    src/c/libs/compositor/blend.c
-    src/c/libs/compositor/compositor_lua.c
-    src/c/libs/compositor/gtk.c
-    src/c/libs/iupraw_wrap.c
-    src/c/libs/media_native.c
-    src/c/libs/themeapply_wrap.c
-    src/c/libs/nanosvg_impl.c
-    src/c/libs/svgicon_wrap.c
-    src/c/libs/pngimage_wrap.c
-    src/c/libs/appimages_wrap.c
-)
-add_dependencies(Lunar embed_lua embed_images iup_fork lunar_exports)
-# IupScintilla on GTK. OFF by default: the GTK build of it has not been compiled
-# or run here yet, and CodeView falls back to a plain text box without it.
-option(LUNAR_SCINTILLA "Build IupScintilla, the code view behind core.ui.CodeView (untested on GTK)" OFF)
-set(LUNAR_SCINTILLA_TARGET "")
-if(LUNAR_SCINTILLA)
-    set(LUNAR_IUP_SOURCE ${CMAKE_SOURCE_DIR}/vendor/iup-src-linux/iup)
-    include(${CMAKE_SOURCE_DIR}/cmake/IupScintilla.cmake)
-    target_sources(Lunar PRIVATE src/c/libs/scintilla_wrap.c)
-    target_compile_definitions(Lunar PRIVATE LUNAR_HAVE_SCINTILLA=1)
-endif()
-# Linux convention: lowercase commands. The process still shows as "Lunar"
-# (posix/host.c sets the process and window-class names at startup).
-set_target_properties(Lunar PROPERTIES OUTPUT_NAME lunar)
-target_include_directories(Lunar PRIVATE
-    ${LUA_SRC}
-    ${CMAKE_SOURCE_DIR}/vendor/iup-src-linux/iup/include
-    ${NANOSVG_DIR}
-    ${VENDOR}
-    ${CMAKE_SOURCE_DIR}/include
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/src/c
-)
-target_link_libraries(Lunar PRIVATE
-    lua_static lfs_static cjson_static luasec_static luasocket_static
-    OpenSSL::SSL OpenSSL::Crypto
-    ${LUNAR_SCINTILLA_TARGET}
-    ${IUP_LINUX_LUA_LIB} ${IUP_LINUX_LIB}
-    PkgConfig::GTK3 X11 Xext PkgConfig::FONTCONFIG m dl pthread
-)
-target_link_options(Lunar PRIVATE
-    "-Wl,--dynamic-list=${LUNAR_DYNAMIC_LIST}"
-    "@${LUNAR_UNDEFINED_RSP}"
-)
-set_property(TARGET Lunar APPEND PROPERTY
-    LINK_DEPENDS ${LUNAR_DYNAMIC_LIST} ${LUNAR_UNDEFINED_RSP})
-
-option(LUNAR_DEV_BUILD
-    "Development build: load the repo's plugins/ and keep default Lua module paths"
-    ON)
-if(LUNAR_DEV_BUILD)
-    target_compile_definitions(Lunar PRIVATE
-        LUNAR_DEV_BUILD=1
-        LUNAR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-endif()
+include(cmake/ImGuiLinux.cmake)
 endif()
 
 # Mirror plugins/, lua/ tree, and assets/ into build/bin/ for development

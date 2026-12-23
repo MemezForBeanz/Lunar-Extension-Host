@@ -413,6 +413,23 @@ describe("imgui runtime", function()
 		assert.equal("Text|*.txt|", B.last_file_dialog.filter)
 	end)
 
+	it("says why when the system has no file chooser, and stays quiet when it is cancelled", function()
+		local real, said = require("core.imgui.widgets.dialog").message, {}
+		require("core.imgui.widgets.dialog").message = function(_, _, text) said[#said + 1] = text end
+		local why
+		B.file_dialog = function() return nil, why end
+		local fd = iup.filedlg({ DIALOGTYPE = "DIR" })
+		iup.Popup(fd)
+		assert.equal("-1", iup.GetAttribute(fd, "STATUS"))
+		assert.equal(0, #said)
+		why = "no portal"
+		iup.Popup(fd)
+		require("core.imgui.widgets.dialog").message = real
+		assert.equal("-1", iup.GetAttribute(fd, "STATUS"))
+		assert.equal(1, #said)
+		assert.truthy(said[1]:find("no portal", 1, true))
+	end)
+
 	it("reads and writes the clipboard", function()
 		local cb = iup.clipboard({})
 		cb.text = "hello"

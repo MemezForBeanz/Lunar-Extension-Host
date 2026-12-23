@@ -1,6 +1,6 @@
-/* Compositor backend for hosts without an overlay: the CLI, and Linux until the
- * GTK backend (proven by scripts/gtk_overlay_probe.lua) moves into C. Rendering
- * and snapshots-from-pixels still work; only on-screen overlays are missing. */
+/* The compositor's platform half: no overlay windows. Rendering and
+ * snapshots-from-pixels work without them, and the app draws its overlays through
+ * ImGui (core.imgui.native.compositor). */
 
 #include <lua.h>
 #include "compositor_internal.h"

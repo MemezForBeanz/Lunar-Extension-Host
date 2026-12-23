@@ -147,10 +147,6 @@ void host_register_bundled_fonts(void)
     free(themes_root);
 }
 
-void host_pre_iup_open(void)
-{
-}
-
 void host_preload_modules(lua_State *L, host_preload_fn preload)
 {
     preload(L, "native_resolver", luaopen_native_resolver);

@@ -1,6 +1,6 @@
 param([int]$Runs = 5, [string]$OutputDir = 'build/ui-benchmark', [ValidateSet('','startup','spans', 'idle', 'frames')][string]$Profile='', [switch]$Uncapped,
  [switch]$IdleOnly, [int]$IdleMs = 2000, [int]$WarmupMs = 2000, [switch]$SkipNetworkProbes,
- [string]$OrgPacksDir = '', [string]$Exe = '', [ValidateSet('iup','imgui')][string[]]$Backends=@('iup','imgui'), [ValidateSet('none','all')][string[]]$Modes=@('none','all'),
+ [string]$OrgPacksDir = '', [string]$Exe = '', [ValidateSet('iup','imgui')][string[]]$Backends=@('imgui'), [ValidateSet('none','all')][string[]]$Modes=@('none','all'),
  [ValidateSet('warp','auto','hardware')][string]$Renderer='warp',
  [ValidateSet('auto','lua','native')][string]$Layout='auto')
 $ErrorActionPreference = 'Stop'

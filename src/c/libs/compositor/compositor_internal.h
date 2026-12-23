@@ -2,7 +2,7 @@
 #define LUNAR_COMPOSITOR_INTERNAL_H
 
 /* Shared between the portable binding (compositor_lua.c) and the platform
- * backends (win32.c, backend_none.c, later gtk.c). Not a public header. */
+ * half (backend_none.c). Not a public header. */
 
 #include <lua.h>
 #include <stddef.h>

@@ -1,8 +1,8 @@
-# The Linux ImGui target has no IUP/GTK widget dependency. SDL owns the windows and
-# input; OpenGL renders Lunar's existing ImGui draw lists.
+# The Linux desktop app: SDL owns the windows, input, tray icon and file dialogs;
+# OpenGL renders Lunar's ImGui draw lists.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
-pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0)
+pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0 gio-2.0)
 pkg_check_modules(PIXBUF REQUIRED IMPORTED_TARGET gdk-pixbuf-2.0)
 find_package(OpenGL REQUIRED)
 find_package(SDL3 3.2 CONFIG QUIET)
@@ -42,7 +42,7 @@ add_executable(Lunar
     vendor/imgui/backends/imgui_impl_opengl3.cpp
     vendor/cimgui/cimgui.cpp)
 set_target_properties(Lunar PROPERTIES OUTPUT_NAME lunar ENABLE_EXPORTS TRUE)
-add_dependencies(Lunar embed_lua embed_images)
+add_dependencies(Lunar embed_lua)
 target_compile_definitions(Lunar PRIVATE IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_OBSOLETE_FUNCTIONS=1)
 target_include_directories(Lunar PRIVATE ${LUA_SRC} ${NANOSVG_DIR} ${VENDOR}
     ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/c

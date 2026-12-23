@@ -1,5 +1,8 @@
 # Comparing the IUP and ImGui hosts
 
+The IUP backend was removed in 1.9.5. This is how the published comparisons were made;
+repeating the IUP half needs a 1.9.4 checkout built as below, and `-Backends iup,imgui`.
+
 `scripts/benchmark-ui.ps1` runs four fresh-process configurations: IUP and ImGui,
 each with all Organization A/B packs or with zero extensions. Both binaries must be
 built from the same checkout, with the same compiler and build type:

@@ -6,5 +6,5 @@ Unmodified `stb_image.h` from https://github.com/nothings/stb at commit
 SHA256: `594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3`
 
 The public-domain/MIT license is included in the header. Lunar compiles only PNG
-support, without stdio, in `src/c/libs/pngimage_wrap.c`. File size and dimensions
+support, without stdio, in `src/c/libs/imagecodec.c`. File size and dimensions
 are checked before decoding; output uses a premultiplied-alpha area filter.

@@ -14,8 +14,8 @@
 #
 # All carry the same app folder: the `lunar` executable with assets/, certs/ and
 # plugins/ beside it (the Lua tree is embedded in release builds), like the
-# Windows portable zip. GTK 3, OpenSSL 3, fontconfig and X11 come from the host
-# system. Build first with:
+# Windows portable zip. SDL is linked in; OpenGL, OpenSSL 3, fontconfig, gdk-pixbuf
+# and the X11/Wayland libraries come from the host system. Build first with:
 #   cmake --preset linux-release && cmake --build --preset linux-release
 
 set -euo pipefail
@@ -111,8 +111,11 @@ build_deb() {
 	fi
 	if [[ -z "$depends" ]]; then
 		info "dpkg-shlibdeps unavailable or failed; using the Ubuntu 24.04 dependency list"
-		depends="libc6 (>= 2.39), libgtk-3-0t64 | libgtk-3-0, libssl3t64 | libssl3, libfontconfig1, libx11-6, libxext6, libglib2.0-0t64 | libglib2.0-0"
+		depends="libc6 (>= 2.39), libstdc++6, libssl3t64 | libssl3, libfontconfig1, libgl1, libgdk-pixbuf-2.0-0, libglib2.0-0t64 | libglib2.0-0"
 	fi
+	# SDL loads these with dlopen, so dpkg-shlibdeps can't see them.
+	depends="$depends, libx11-6, libxext6, libxcursor1, libxi6, libxfixes3, libxrandr2, libxss1, libdbus-1-3"
+	depends="$depends, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0, libegl1"
 
 	find "$root" -type d -exec chmod 0755 {} +   # mktemp/umask leave group-writable dirs
 	size="$(du -sk --exclude=DEBIAN "$root" | cut -f1)"
@@ -126,6 +129,7 @@ Architecture: $arch
 Maintainer: Lunar Extension Host maintainers <MemezForBeanz@users.noreply.github.com>
 Installed-Size: $size
 Depends: $depends
+Recommends: xdg-desktop-portal | zenity, libayatana-appindicator3-1, libdecor-0-0
 Conflicts: lunar
 Description: Lunar, a desktop host for Lua tool extensions
  Lunar Extension Host runs Lua extensions as tabs in one window: built-in

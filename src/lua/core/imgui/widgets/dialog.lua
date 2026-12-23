@@ -218,6 +218,11 @@ Classes.define({
 			local ds = rt().dialogs()
 			return ds[#ds] == el and "YES" or "NO"
 		end,
+		-- Lunar's own: is anybody showing the tray icon? "NO" only when the backend knows.
+		TRAYAVAILABLE = function()
+			local B = backend()
+			return B and B.window and B.window("tray_available") == false and "NO" or "YES"
+		end,
 		BORDERSIZE = function() return "0" end,
 		CAPTIONHEIGHT = function() return "0" end,
 	},
@@ -326,7 +331,8 @@ Classes.define({
 		local B = R.backend()
 		local kind = (Element.getAttribute(el, "DIALOGTYPE") or "OPEN"):upper()
 		local multiple = Element.getAttribute(el, "MULTIPLEFILES") == "YES"
-		local res = B.file_dialog and B.file_dialog({
+		local res, why
+		if B.file_dialog then res, why = B.file_dialog({
 			type = kind,
 			title = Element.getAttribute(el, "TITLE"),
 			filter = filters(el),
@@ -335,7 +341,11 @@ Classes.define({
 			multiple = multiple,
 			allownew = Element.getAttribute(el, "ALLOWNEW") == "YES",
 			overwrite_prompt = Element.getAttribute(el, "NOOVERWRITEPROMPT") ~= "YES",
-		})
+		}) end
+		if why then
+			M.message(R, "Lunar", "The system's file chooser could not be opened. On Linux it needs "
+				.. "xdg-desktop-portal or zenity.\n\n" .. tostring(why))
+		end
 		if res == nil or res == false or res == "" then
 			Element.setAttribute(el, "STATUS", "-1")
 			Element.setAttribute(el, "VALUE", nil)

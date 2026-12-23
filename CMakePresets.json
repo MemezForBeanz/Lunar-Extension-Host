@@ -40,50 +40,24 @@
     },
     {
       "name": "linux-dev",
-      "displayName": "Dev (Linux, GTK3)",
+      "displayName": "Dev (Linux, SDL3/OpenGL 3)",
       "generator": "Ninja",
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
       "binaryDir": "${sourceDir}/build/linux",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "LUNAR_DEV_BUILD": "ON",
-        "LUNAR_UI": "IUP"
+        "LUNAR_DEV_BUILD": "ON"
       }
     },
     {
       "name": "linux-release",
-      "displayName": "Release (Linux, GTK3)",
+      "displayName": "Release (Linux, SDL3/OpenGL 3)",
       "generator": "Ninja",
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
       "binaryDir": "${sourceDir}/build/linux-rel",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "LUNAR_DEV_BUILD": "OFF",
-        "LUNAR_UI": "IUP"
-      }
-    },
-    {
-      "name": "linux-imgui-dev",
-      "displayName": "linux-imgui-dev (SDL3/OpenGL3)",
-      "generator": "Ninja",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
-      "binaryDir": "${sourceDir}/build/linux-imgui-dev",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "LUNAR_DEV_BUILD": "ON",
-        "LUNAR_UI": "IMGUI"
-      }
-    },
-    {
-      "name": "linux-imgui-release",
-      "displayName": "linux-imgui-release (SDL3/OpenGL3)",
-      "generator": "Ninja",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
-      "binaryDir": "${sourceDir}/build/linux-imgui-release",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "LUNAR_DEV_BUILD": "OFF",
-        "LUNAR_UI": "IMGUI"
+        "LUNAR_DEV_BUILD": "OFF"
       }
     }
   ],
@@ -95,10 +69,6 @@
     { "name": "linux-dev", "configurePreset": "linux-dev", "jobs": 8,
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" } },
     { "name": "linux-release", "configurePreset": "linux-release", "jobs": 8,
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" } },
-    { "name": "linux-imgui-dev", "configurePreset": "linux-imgui-dev", "jobs": 8,
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" } },
-    { "name": "linux-imgui-release", "configurePreset": "linux-imgui-release", "jobs": 8,
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" } }
   ],
   "testPresets": [

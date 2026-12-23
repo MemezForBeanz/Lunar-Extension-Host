@@ -1,4 +1,4 @@
---- The `iupraw` module on the ImGui host: a port of src/c/libs/iupraw_wrap.c.
+--- The `iupraw` module on the ImGui host: a port of the C module of the retired IUP host.
 --
 -- The C bridge stores each control's Lua callback table and installs C callbacks under the
 -- names the fork's controls look up (CELLVALUE_CB, ROWBITS_CB, SEEK_CB...), each forwarding

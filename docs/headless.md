@@ -347,7 +347,7 @@ Set `TimeoutStopSec` longer than `--stop-grace`, so jobs get their full grace
 period. `KillMode=mixed` sends the stop signal to Lunar alone, and Lunar stops its
 jobs.
 
-On Linux, `-DLUNAR_HEADLESS=ON` builds only `lunar-cli`, without GTK.
+On Linux, `-DLUNAR_HEADLESS=ON` builds only `lunar-cli`, without the desktop app.
 
 ## Linux servers with an old glibc
 

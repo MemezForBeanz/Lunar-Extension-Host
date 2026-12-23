@@ -11,26 +11,148 @@ browser, since the SVG embeds PNG layers that no stdlib renderer can draw).
 
 Writes, into <assets dir>:
   lunar.ico          every size, as PNG entries (the exe's ICON resource)
-  lunar-icon-32.png  the 32 px render (the embedded `lunar_icon_32` image and
-                     the docs favicon)
+  lunar-icon-32.png  the 32 px render (the `lunar_icon_32` image and the docs
+                     favicon)
   app-icon/lunar-<size>.png
-                     the Linux icon set (window icon via GTK, and the hicolor
+                     the Linux icon set (window and tray icon, and the hicolor
                      theme icons the .deb and AppImage install)
 
 Preserves each render's colours and alpha without adding an outline or background.
-Standard library only, like embed_images.py.
+Standard library only.
 """
 import os
 import struct
 import sys
 import zlib
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from embed_images import png_to_rgba  # noqa: E402
-
 SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 # The freedesktop hicolor sizes we ship (a subset of SIZES).
 LINUX_SIZES = [16, 24, 32, 48, 64, 128, 256]
+
+# PNG decoding: the 8-bit, non-interlaced colour types our assets use; anything else raises.
+_CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+
+
+def _read_chunks(data):
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not a PNG file")
+    pos = 8
+    while pos < len(data):
+        (length,) = struct.unpack(">I", data[pos:pos + 4])
+        ctype = data[pos + 4:pos + 8]
+        body = data[pos + 8:pos + 8 + length]
+        yield ctype, body
+        pos += 12 + length  # length + type + body + crc
+
+
+def _paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    if pb <= pc:
+        return b
+    return c
+
+
+def _unfilter(raw, width, height, bpp):
+    """Reverse the per-scanline PNG filters. Returns unfiltered pixel bytes."""
+    stride = width * bpp
+    out = bytearray(stride * height)
+    prev = bytearray(stride)
+    pos = 0
+    for y in range(height):
+        ftype = raw[pos]
+        pos += 1
+        line = bytearray(raw[pos:pos + stride])
+        pos += stride
+
+        if ftype == 0:
+            pass
+        elif ftype == 1:
+            for i in range(bpp, stride):
+                line[i] = (line[i] + line[i - bpp]) & 0xFF
+        elif ftype == 2:
+            for i in range(stride):
+                line[i] = (line[i] + prev[i]) & 0xFF
+        elif ftype == 3:
+            for i in range(stride):
+                left = line[i - bpp] if i >= bpp else 0
+                line[i] = (line[i] + ((left + prev[i]) >> 1)) & 0xFF
+        elif ftype == 4:
+            for i in range(stride):
+                left = line[i - bpp] if i >= bpp else 0
+                upleft = prev[i - bpp] if i >= bpp else 0
+                line[i] = (line[i] + _paeth(left, prev[i], upleft)) & 0xFF
+        else:
+            raise ValueError("unsupported PNG filter type %d on row %d" % (ftype, y))
+
+        out[y * stride:(y + 1) * stride] = line
+        prev = line
+    return out
+
+
+def png_to_rgba(path):
+    """Decode a PNG file to (width, height, bytearray of RGBA pixels)."""
+    with open(path, "rb") as f:
+        data = f.read()
+
+    width = height = depth = ctype = None
+    idat = bytearray()
+    palette = None
+    trns = None
+
+    for name, body in _read_chunks(data):
+        if name == b"IHDR":
+            width, height, depth, ctype, _comp, _filt, interlace = struct.unpack(
+                ">IIBBBBB", body[:13]
+            )
+            if depth != 8:
+                raise ValueError("%s: only 8-bit PNGs are supported (got %d)" % (path, depth))
+            if interlace != 0:
+                raise ValueError("%s: interlaced PNGs are not supported" % path)
+            if ctype not in _CHANNELS:
+                raise ValueError("%s: unsupported colour type %d" % (path, ctype))
+        elif name == b"PLTE":
+            palette = body
+        elif name == b"tRNS":
+            trns = body
+        elif name == b"IDAT":
+            idat += body
+        elif name == b"IEND":
+            break
+
+    if width is None:
+        raise ValueError("%s: no IHDR chunk" % path)
+
+    bpp = _CHANNELS[ctype]
+    pixels = _unfilter(zlib.decompress(bytes(idat)), width, height, bpp)
+
+    rgba = bytearray(width * height * 4)
+    for i in range(width * height):
+        s = i * bpp
+        d = i * 4
+        if ctype == 6:
+            rgba[d:d + 4] = pixels[s:s + 4]
+        elif ctype == 2:
+            rgba[d:d + 3] = pixels[s:s + 3]
+            rgba[d + 3] = 255
+        elif ctype == 0:
+            g = pixels[s]
+            rgba[d] = rgba[d + 1] = rgba[d + 2] = g
+            rgba[d + 3] = 255
+        elif ctype == 4:
+            g = pixels[s]
+            rgba[d] = rgba[d + 1] = rgba[d + 2] = g
+            rgba[d + 3] = pixels[s + 1]
+        elif ctype == 3:
+            if palette is None:
+                raise ValueError("%s: palette image with no PLTE chunk" % path)
+            idx = pixels[s]
+            rgba[d:d + 3] = palette[idx * 3:idx * 3 + 3]
+            rgba[d + 3] = trns[idx] if trns and idx < len(trns) else 255
+
+    return width, height, rgba
 
 
 def encode_png(w, h, rgba):

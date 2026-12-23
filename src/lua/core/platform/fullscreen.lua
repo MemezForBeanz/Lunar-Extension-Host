@@ -1,7 +1,7 @@
 --- Put a mapped dialog in fullscreen and back, the way the platform does it.
 --
--- Linux and macOS: IUP's FULLSCREEN, which asks the window manager (GTK's
--- gtk_window_fullscreen), so the WM hides its own decoration and panels.
+-- Linux and macOS: the dialog's FULLSCREEN attribute, which asks the window manager,
+-- so the WM hides its own decoration and panels.
 --
 -- Windows: IUP's FULLSCREEN hides the window, sizes it to the primary monitor and
 -- shows it again, which flashes, lands on the wrong monitor, and leaves a

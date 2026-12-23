@@ -26,8 +26,6 @@ Ignored by Git. Each comes from a pinned source and is checked against a SHA-256
 | Folder | What |
 |---|---|
 | `luajit/` | LuaJIT 2.1 at one pinned commit, built with MinGW: the static library the exe links, and the interpreter the tests and LuaRocks use |
-| `iup/` | the official IUP 3.32 MinGW static libraries and headers the exe links (`libiup.a` itself is built from `iup-fork/` into `iup-src/`) |
 | `openssl/` | OpenSSL, a trimmed static build (`scripts\build-openssl.ps1`) |
 | `luarocks-*/`, `luarocks-tree/` | LuaRocks and the Lua rock tree (`scripts\fetch-deps.ps1`) |
-| `iup-src/` | pristine IUP 3.32 source with `iup-fork/` patches applied (`scripts\build-iup-fork.ps1`, run by CMake) |
 | `.downloads/` | the download cache |

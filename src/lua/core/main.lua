@@ -69,10 +69,6 @@ if not HARNESS then
 	if APP_INSTANCE == false then return end
 end
 
--- Native widget metrics (GTK menu bar and entries) before any window is built:
--- their sizes feed IUP's layout. A no-op on Windows.
-platform.apply_native_style()
-
 local L = require("core.lib.CarbonLayout")
 local SettingsManager = require("core.classes.SettingsManager")
 local ExtensionMgr = require("core.classes.ExtensionManager")
@@ -165,10 +161,6 @@ local APP_VERSION = "1.9.5"
 -- the C host as the LUNAR_EXE_DIR global. Stable regardless of the process working
 -- directory, so bundled resources like plugins/ resolve reliably (see exe_dir_or_fail).
 local APP_DIR = exe_dir_or_fail()
-
--- Linux: GTK takes the window/taskbar icon from a default icon list (Windows uses
--- the exe's ICON resource). Before any window exists, so all of them get it.
-platform.set_app_icon(platform.path:join(APP_DIR, "assets", "app-icon"))
 
 -- A dev build loads plugins/ straight from the repo, so edits show up without a
 -- rebuild; an installed build loads the copy next to the exe.
