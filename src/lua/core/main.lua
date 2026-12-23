@@ -583,9 +583,6 @@ end
 local dlg = iup.dialog({
 	iup.vbox({ title_bar:widget(), content_box, MARGIN = L.margin(0), GAP = "0" }),
 	TITLE = APP_TITLE,
-	-- Windows cannot theme a dialog's menu bar, so there the menu opens from the bottom bar's
-	-- menu button.
-	MENU = not platform.is_windows and menu_bar or nil,
 	ICON = APP_ICON_RESOURCE,
 	MINSIZE = STARTUP.minsize,
 	-- A hard ceiling on the window height. IUP sizes a dialog from its content and
@@ -812,6 +809,7 @@ local function open_app_menu()
 		hint = "Enter to run   Esc to close",
 	})
 end
+-- The title bar is the window's caption, so there is no menu bar above it.
 title_bar:onMenu(open_app_menu)
 host:registerShortcut(iup.K_cP, function() command_palette:toggle() end)
 host._key_fallback = function(c)

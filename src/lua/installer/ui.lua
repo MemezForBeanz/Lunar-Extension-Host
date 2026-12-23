@@ -80,7 +80,6 @@ end
 --   `extensions`, `defaults`, `skipped`, `launchable`, `launch(choices)`.
 -- @tparam table iup the IUP binding.
 function M.run(backend, iup)
-	platform.apply_native_style()
 	local installing = backend.kind ~= "uninstall"
 	local state = { choices = { type = backend.default_type, ids = {} }, job = nil, result = nil }
 	local pages, page_index = {}, 1
@@ -386,7 +385,6 @@ function M.run(backend, iup)
 		end
 	end
 
-	if backend.icon_dir then pcall(platform.set_app_icon, backend.icon_dir) end
 	if pages[1].enter then pages[1].enter() end
 	refresh_buttons()
 	iup.ShowXY(dlg, iup.CENTER, iup.CENTER)
