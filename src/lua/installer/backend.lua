@@ -90,7 +90,6 @@ function M.linux_install(o)
 		default_type = existing and existing.mode or "user",
 		extensions = exts, skipped = skipped,
 		defaults = plan_mod.defaults(exts, existing),
-		icon_dir = setup .. "/icons",
 	}
 	if existing then
 		b.notice = "Lunar " .. tostring(existing.version or "") .. " is already installed"
@@ -132,7 +131,6 @@ function M.linux_uninstall(o)
 		kind = "uninstall", title = "Uninstall Lunar", version = rec.version, launchable = false,
 		confirm_text = "Lunar " .. tostring(rec.version or "") .. " will be removed from " .. app
 			.. ".\n\nOnly the files setup installed are removed. Your settings in ~/.config/lunar are kept.",
-		icon_dir = app .. "/setup/icons",
 	}
 	function b.start()
 		local function done(ex)

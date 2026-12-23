@@ -1,6 +1,6 @@
 --- Shared pieces of the ports of Lunar's own IUP controls (iup_flatgrid.c, iup_flatrows.c,
 -- iup_flatseek.c, iup_flatsegmented.c): C integer arithmetic, iupdrvDrawText's flags, and the
--- provider callbacks `iupraw` installs (src/c/libs/iupraw_wrap.c).
+-- provider callbacks `iupraw` installs (core.imgui.native.iupraw).
 --
 -- Coordinates follow the C: relative to the control, inclusive rectangles, and `ox, oy` (the
 -- control's origin in the dialog) added when drawing.

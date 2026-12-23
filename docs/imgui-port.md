@@ -1,6 +1,6 @@
 # The Dear ImGui host
 
-Lunar's UI used to run on IUP 3.32 with Lunar's patch series (`iup-fork/patches`):
+Lunar's UI used to run on IUP 3.32 with Lunar's patch series (removed from the tree in 1.9.5; the `iup` branch has it):
 native windows, a retained widget tree in C, and flat controls IUP paints with GDI+.
 This branch keeps every line of Lua that builds the UI, the host's and each
 extension's, and swaps what is under `iup` for a Dear ImGui renderer.
@@ -393,7 +393,6 @@ port; only the widgets they hand to the shell go through the emulator.
 
 ```
 cmake --preset dev && cmake --build --preset dev     # build/win/bin/Lunar.exe on ImGui
-cmake --preset dev -DLUNAR_UI=IUP                    # the IUP build, still available
 powershell -File scripts/test.ps1                    # busted, including spec/imgui_*.lua
 Lunar scripts/imgui_smoke.lua out.bmp                # the native backend on its own
 Lunar scripts/imgui_shot.lua out.bmp 6000 1400 900   # the whole shell, one shot + tree dump

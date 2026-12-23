@@ -10,8 +10,6 @@
 #     LuaJIT    one pinned commit, built with MinGW twice: the static library the
 #               exe links, and luajit.exe + lua51.dll for busted, luacheck, ldoc and
 #               LuaRocks. One LuaJIT everywhere, so tests run what ships.
-#     IUP 3.32  the official MinGW static libraries and headers the exe links
-#               (libiup.a itself is built from iup-fork\ by CMake).
 #     OpenSSL   scripts\build-openssl.ps1 (a trimmed static build; several minutes).
 #   then scripts\fetch-deps.ps1 fills the LuaRocks tree.
 #
@@ -48,20 +46,6 @@ $LuaJIT = @{
 	Commit = "1c3b5a4d722598ecbb9219480142eda682e87bb1"   # LuaJIT 2.1.1771261233
 	Sha256 = "3e2b93dbb545df2eaa5107c348d6f700404eb5d4e1c04e010abd794b963362d8"
 }
-$Iup = @(
-	@{
-		Url = "https://sourceforge.net/projects/iup/files/3.32/Windows%20Libraries/Static/iup-3.32_Win64_mingw6_lib.zip/download"
-		File = "iup-3.32_Win64_mingw6_lib.zip"
-		Sha256 = "b65b7c56ae084d9d3711f4c2551c8c7dea384459cd27ff599c8dcbec0875d588"
-		Libs = @("libiupcontrols.a")
-	},
-	@{
-		Url = "https://sourceforge.net/projects/iup/files/3.32/Windows%20Libraries/Static/Lua51/iup-3.32-Lua51_Win64_mingw6_lib.zip/download"
-		File = "iup-3.32-Lua51_Win64_mingw6_lib.zip"
-		Sha256 = "cdec0b593b8648ad72ceafecf8f247ee5eee00b82bdebbeaf00e991275c6058e"
-		Libs = @("libiuplua51.a", "libiupluacontrols51.a")
-	}
-)
 
 function Write-Step($m) { Write-Host "`n[bootstrap] $m" -ForegroundColor Cyan }
 
@@ -132,26 +116,6 @@ if ($Force -or -not (Test-Path (Join-Path $lj "lib\libluajit-5.1.a")) -or -not (
 		Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 	}
 	Write-Host "  $(& (Join-Path $lj 'bin\luajit.exe') -v)"
-}
-
-# --- IUP ---------------------------------------------------------------------------
-$iupDir = Join-Path $vendor "iup"
-$iupLibs = $Iup | ForEach-Object { $_.Libs } | ForEach-Object { Join-Path $iupDir $_ }
-if ($Force -or ($iupLibs | Where-Object { -not (Test-Path $_) }) -or -not (Test-Path (Join-Path $iupDir "include\iup.h"))) {
-	Write-Step "IUP 3.32 libraries"
-	New-Item -ItemType Directory -Force -Path (Join-Path $iupDir "include") | Out-Null
-	foreach ($pkg in $Iup) {
-		$zip = Get-Pinned $pkg.Url $pkg.File $pkg.Sha256
-		$work = Join-Path $env:TEMP ("lunar-iup-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
-		try {
-			Expand-Archive -Path $zip -DestinationPath $work
-			foreach ($lib in $pkg.Libs) { Copy-Item (Join-Path $work $lib) $iupDir -Force }
-			$inc = Join-Path $work "include"
-			if (Test-Path $inc) { Copy-Item (Join-Path $inc "*") (Join-Path $iupDir "include") -Force }
-		} finally {
-			Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
-		}
-	}
 }
 
 # --- OpenSSL -----------------------------------------------------------------------

@@ -1,7 +1,7 @@
 --- A code view: monospaced text with line numbers, syntax colour, and the hooks a
 -- language feature needs (diagnostic marks, hover, typed characters, a caret).
 --
--- It wraps IupScintilla (`require("sci")`, built by cmake/IupScintilla.cmake) and
+-- It wraps the Scintilla widget (`require("sci")`, core.imgui.widgets.scintilla) and
 -- **knows nothing about language servers**. `core.ui.CodeBinder` connects one to
 -- a server; a pane that only shows JSON or a log uses it bare.
 --

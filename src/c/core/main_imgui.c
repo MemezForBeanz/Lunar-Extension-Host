@@ -1,11 +1,9 @@
-/* The GUI entry point of the Dear ImGui build.
+/* The GUI entry point.
  *
- * The same program as main.c, with IUP taken out: the `iup` global is the Lua
- * emulator (core.imgui.iup) and core.imgui.Runtime runs it over the native ImGui
- * backend (src/cpp/lunarimgui.cpp). Everything else is unchanged: the service mode,
- * the preloaded C modules, LUNAR_DEV_BUILD, and a .lua path on the command line
- * running in place of the embedded application, in exactly the environment the
- * application gets.
+ * The `iup` global is the Lua widget API (core.imgui.iup), and core.imgui.Runtime runs
+ * it over the native Dear ImGui backend (src/cpp/lunarimgui.cpp on Windows,
+ * src/cpp/lunarimgui_sdl.cpp on Linux). A .lua path on the command line runs in place
+ * of the embedded application, in exactly the environment the application gets.
  */
 #ifdef _WIN32
 #include <windows.h>
@@ -155,11 +153,12 @@ int main(int argc, char **argv)
     if (argc > 1 && argv[1] && strcmp(argv[1], "--service") == 0) return run_service(argc, argv);
 #ifdef _WIN32
     lunar_ui_prewarm();   /* the graphics device, while the app loads */
+#else
+    host_name_process();
 #endif
 
-    /* The fonts bundled under assets/Themes (IBM Plex) are private to this process, as
-     * main.c makes them for the IUP build: GDI measures and draws text, and without them
-     * it substitutes another face with other metrics. */
+    /* The fonts bundled under assets/Themes (IBM Plex) are private to this process.
+     * Without them the system substitutes another face with other metrics. */
     host_register_bundled_fonts();
 
     lua_State *L = luaL_newstate();

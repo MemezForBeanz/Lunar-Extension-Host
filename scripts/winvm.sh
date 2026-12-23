@@ -88,7 +88,7 @@ cmd_sync() {
 	# file edited before the VM's last build but synced after it would otherwise
 	# look older than the build output, and make/CMake would keep the stale copy
 	# (the Lua bundle is regenerated from these files). Costs a full Lunar rebuild
-	# after each sync, a few seconds; vendor/ and the IUP fork aren't synced.
+	# after each sync, a few seconds; vendor/ isn't synced.
 	vm_ssh "New-Item -ItemType Directory -Force C:\\lunar\\src | Out-Null; tar -xmzf C:\\lunar\\src.tar.gz -C C:\\lunar\\src; exit \$LASTEXITCODE"
 }
 

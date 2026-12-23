@@ -1,5 +1,5 @@
 {
-    // F5 debugs the dev build under gdb (C side: crashes, native modules, IUP).
+    // F5 debugs the dev build under gdb (C side: crashes, native modules).
     // Needs the "C/C++" extension (ms-vscode.cpptools). Each configuration has a
     // "linux" block for the build/linux tree and the system gdb.
     "version": "0.2.0",

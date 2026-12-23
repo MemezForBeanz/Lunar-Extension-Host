@@ -69,10 +69,6 @@ if not HARNESS then
 	if APP_INSTANCE == false then return end
 end
 
--- Native widget metrics (GTK menu bar and entries) before any window is built:
--- their sizes feed IUP's layout. A no-op on Windows.
-platform.apply_native_style()
-
 local L = require("core.lib.CarbonLayout")
 local SettingsManager = require("core.classes.SettingsManager")
 local ExtensionMgr = require("core.classes.ExtensionManager")
@@ -165,10 +161,6 @@ local APP_VERSION = "1.9.5"
 -- the C host as the LUNAR_EXE_DIR global. Stable regardless of the process working
 -- directory, so bundled resources like plugins/ resolve reliably (see exe_dir_or_fail).
 local APP_DIR = exe_dir_or_fail()
-
--- Linux: GTK takes the window/taskbar icon from a default icon list (Windows uses
--- the exe's ICON resource). Before any window exists, so all of them get it.
-platform.set_app_icon(platform.path:join(APP_DIR, "assets", "app-icon"))
 
 -- A dev build loads plugins/ straight from the repo, so edits show up without a
 -- rebuild; an installed build loads the copy next to the exe.
@@ -591,9 +583,6 @@ end
 local dlg = iup.dialog({
 	iup.vbox({ title_bar:widget(), content_box, MARGIN = L.margin(0), GAP = "0" }),
 	TITLE = APP_TITLE,
-	-- Windows cannot theme a dialog's menu bar, so there the menu opens from the bottom bar's
-	-- menu button.
-	MENU = not platform.is_windows and menu_bar or nil,
 	ICON = APP_ICON_RESOURCE,
 	MINSIZE = STARTUP.minsize,
 	-- A hard ceiling on the window height. IUP sizes a dialog from its content and
@@ -820,6 +809,7 @@ local function open_app_menu()
 		hint = "Enter to run   Esc to close",
 	})
 end
+-- The title bar is the window's caption, so there is no menu bar above it.
 title_bar:onMenu(open_app_menu)
 host:registerShortcut(iup.K_cP, function() command_palette:toggle() end)
 host._key_fallback = function(c)

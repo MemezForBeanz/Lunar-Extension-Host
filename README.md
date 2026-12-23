@@ -11,8 +11,7 @@ every organization; a pack's tools open together in its own tab group (say,
 "Acme Tools"), and its logo sits in the status bar.
 
 Lunar runs on Windows (Dear ImGui over Direct3D 11) and Linux (Dear ImGui over
-SDL3/OpenGL 3.3, plus a legacy IUP / GTK 3 host under X11 or XWayland). Extensions
-continue to use the IUP-compatible UI API (`ctx.iup`) unchanged.
+SDL3/OpenGL 3.3). Extensions use the IUP-compatible UI API (`ctx.iup`) on both.
 
 Double-click a group tab or sidebar entry to hide or restore its child tab bar.
 Its right-click menu also offers **Show icon only** (or the first letter when no
@@ -54,10 +53,8 @@ Packaged builds need no Lua, CMake or compiler.
   ./lunar-extension-host_<version>_amd64.deb` installs to `/opt/lunar` with the
   `lunar` command and a menu entry.
 - **Linux AppImage** (no install): `chmod +x Lunar-<version>-x86_64.AppImage` and run it.
-  The packaged Linux builds (`.run`, `.deb` and AppImage) currently come from the
-  `linux-release` (IUP / GTK 3) preset and use the system's GTK 3 and OpenSSL 3;
-  the SDL3/OpenGL 3 ImGui Linux build is built from source via `linux-imgui-dev` /
-  `linux-imgui-release` (see `docs/linux-imgui.md`).
+  The Linux packages need a desktop with OpenGL 3.3 and use the system's OpenSSL 3; see
+  `docs/linux-imgui.md` for what file dialogs and the tray icon need.
 
 The process shows as **Lunar** on every platform (Task Manager, `ps`, the taskbar).
 
@@ -186,28 +183,22 @@ tab groups, logging, native services and API stability.
 - Windows 10/11, PowerShell 5.1+
 - [MSYS2](https://www.msys2.org/) MinGW-w64 at `C:\msys64\mingw64`:
   `pacman -S mingw-w64-x86_64-toolchain mingw-w64-x86_64-make mingw-w64-x86_64-cmake mingw-w64-x86_64-python perl make`
-  (gcc/g++ for C11/C++17, `mingw32-make`, CMake 3.21+, Python 3 for the embedding steps, Perl for OpenSSL)
-- [Git for Windows](https://git-scm.com/download/win) on PATH if you also build the
-  legacy IUP backend (`-DLUNAR_UI=IUP`): its patch series uses `git apply` (use Git
-  for Windows, not MSYS2's git: putting `C:\msys64\usr\bin` on PATH breaks the MinGW
-  Makefiles generator)
+  (gcc/g++ for C11/C++17, `mingw32-make`, CMake 3.21+, Python 3 for the embedding steps, Perl for OpenSSL).
+  Keep `C:\msys64\usr\bin` off PATH: it breaks the MinGW Makefiles generator
 
 Then, once per checkout:
 
 ```powershell
-scripts\bootstrap.ps1 -Dev   # LuaJIT, OpenSSL, the rock tree, dev tools (and legacy IUP 3.32 libs)
+scripts\bootstrap.ps1 -Dev   # LuaJIT, OpenSSL, the rock tree, dev tools
 ```
 
 The dependencies CMake compiles directly — Dear ImGui (`imgui\`), `cimgui\`, `stb\`,
 LuaFileSystem, lua-cjson, LuaSocket, LuaSec, Copas and NanoSVG — are tracked in Git
-under `vendor\`. `bootstrap.ps1` restores the rest (LuaJIT, OpenSSL, the LuaRocks
-tree, and the IUP 3.32 archives for legacy `-DLUNAR_UI=IUP` builds) from pinned,
-hash-checked sources; `vendor\README.md` lists both.
+under `vendor\`. `bootstrap.ps1` restores the rest (LuaJIT, OpenSSL and the
+LuaRocks tree) from pinned, hash-checked sources; `vendor\README.md` lists both.
 
-Since 1.7.0, `LUNAR_UI` defaults to `IMGUI` (Dear ImGui over Direct3D 11 on Windows,
-preserving IUP API compatibility for extensions via `src\lua\core\imgui\`). The legacy
-IUP 3.32 backend (`-DLUNAR_UI=IUP`) remains available; its patches live in `iup-fork\`
-and build `libiup.a` from pristine IUP 3.32.
+The UI is Dear ImGui; `src\lua\core\imgui\` keeps the IUP widget API that the shell and
+extensions are written against. IUP itself is no longer built or linked.
 
 ### Build, run, test
 
@@ -249,30 +240,19 @@ build\win\bin\Lunar.exe
 cmake --preset release; cmake --build --preset release   # build\rel  (what ships)
 ```
 
-On Linux (LuaJIT 2.1 installed in `/usr/local`, or pass `-DLUNAR_LUAJIT_PREFIX=...`):
+On Linux, with LuaJIT 2.1 in `/usr/local` (or pass `-DLUNAR_LUAJIT_PREFIX=...`), you
+need a C/C++ toolchain, CMake, Ninja, Python 3, pkg-config, OpenSSL,
+Fontconfig, GLib, GdkPixbuf, D-Bus and OpenGL dev files, and SDL3 3.2+ (otherwise
+CMake fetches and builds pinned SDL 3.2.20, which needs X11 and/or Wayland dev
+headers; see `docs/linux-imgui.md`, and `.github/workflows/ci.yml` for the Ubuntu
+24.04 package list):
 
-- **Dear ImGui (SDL3 + OpenGL 3.3)** — needs a C/C++ toolchain, CMake, Ninja,
-  Python 3, pkg-config, OpenSSL, Fontconfig, GLib, GdkPixbuf, OpenGL dev files,
-  and SDL3 3.2+ (otherwise CMake fetches and builds pinned SDL 3.2.20, which
-  needs X11 and/or Wayland dev headers; see `docs/linux-imgui.md` and
-  `.github/workflows/linux-imgui.yml` for the Ubuntu 24.04 package list):
-
-  ```sh
-  scripts/dev.sh bootstrap
-  cmake --preset linux-imgui-dev && cmake --build --preset linux-imgui-dev   # build/linux-imgui-dev
-  build/linux-imgui-dev/bin/lunar
-  scripts/dev.sh check                                                      # test + lint + docs
-  ```
-
-- **Legacy IUP / GTK 3** (X11 or XWayland; currently used by `ci.yml` and
-  `scripts/package_linux.sh` to build `.run`, `.deb` and AppImage packages;
-  needs `libgtk-3-dev`, `libssl-dev`, `libfontconfig-dev`, `libx11-dev`, `libxext-dev`):
-
-  ```sh
-  scripts/dev.sh bootstrap && python3 scripts/build_iup.py
-  cmake --preset linux-dev && cmake --build --preset linux-dev   # build/linux
-  build/linux/bin/lunar
-  ```
+```sh
+scripts/dev.sh bootstrap
+cmake --preset linux-dev && cmake --build --preset linux-dev   # build/linux
+build/linux/bin/lunar
+scripts/dev.sh check                                           # test + lint + docs
+```
 
 | `make` target | Does |
 |---|---|
@@ -310,12 +290,10 @@ caches. For a different port, run `scripts/run-dev-extensions.ps1 -Port 18422`.
 
 Things that are easy to break:
 
-- In legacy IUP builds (`-DLUNAR_UI=IUP`), `src\Lunar.def` is the exe's export list,
-  regenerated by `scripts\gen-exports.ps1` (symbols reached only through FFI such as
-  `nsvg*` and `Iup*` must be listed, or startup fails with `cannot resolve symbol`).
-  The default ImGui build exports the names in `src\LunarImGui.def` on Windows (plus the
-  functions marked `dllexport`: cimgui and `lunar_ui_*`) and links with
-  `-Wl,--export-dynamic` on Linux.
+- The exe exports the names in `src\LunarImGui.def` on Windows, plus the functions marked
+  `dllexport` (cimgui and `lunar_ui_*`). A symbol reached only through FFI, such as
+  `nsvg*`, must be listed there, or startup fails with `cannot resolve symbol`. Linux
+  links with `-Wl,--export-dynamic` instead.
 - `vendor\subprocess.h` carries a local quoting fix for drive roots and UNC
   paths; don't replace it with upstream.
 - After rebuilding OpenSSL, run `build\win\bin\LunarCLI.exe`
@@ -355,9 +333,8 @@ The version comes from `APP_VERSION` in `src\lua\core\main.lua`. Publishing
 targets have no defaults: `-PublishGitHub` needs `-Repo owner/name`, and
 `-PublishShare` needs `-HostRoot \\server\share\path`.
 
-CI (`.github/workflows/ci.yml`) builds, tests and packages Windows (ImGui) and
-Linux (IUP) on every push and pull request, and `.github/workflows/linux-imgui.yml`
-builds and checks the Linux SDL3/OpenGL 3 ImGui host. Pushing a `vX.Y.Z` tag runs
+CI (`.github/workflows/ci.yml`) builds, tests and packages Windows and
+Linux on every push and pull request. Pushing a `vX.Y.Z` tag runs
 `.github/workflows/release.yml`, which stages a **draft** GitHub release with every
 package and `SHA256SUMS`.
 
@@ -365,12 +342,11 @@ package and `SHA256SUMS`.
 
 ```text
 assets\             icons, theme fonts, glass backdrops, the exe manifest and resources
-cmake\              CMake modules (ImGuiLinux.cmake, IupScintilla.cmake)
+cmake\              CMake modules (ImGuiLinux.cmake)
 docs\               guides for the API reference site and architecture notes
 exampleplugins\     a minimal extension
 extensions\         optional project extensions (LSP and media)
 include\            shared C headers
-iup-fork\           legacy IUP 3.32 patch series and its verification harness
 plugins\            built-in extensions (lsp-c, lsp-lua)
 scripts\            dependency, build, test, docs, probe and packaging scripts
 spec\               busted specs and fixtures

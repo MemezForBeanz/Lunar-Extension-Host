@@ -9,7 +9,6 @@
                 "${workspaceFolder}/src",
                 "${workspaceFolder}/include",
                 "${workspaceFolder}/vendor/luajit/include",
-                "${workspaceFolder}/vendor/iup/include",
                 "${workspaceFolder}/vendor"
             ],
             "defines": [
@@ -28,7 +27,6 @@
                 "${workspaceFolder}/src",
                 "${workspaceFolder}/include",
                 "/usr/local/include/luajit-2.1",
-                "${workspaceFolder}/vendor/iup-src-linux/iup/include",
                 "${workspaceFolder}/vendor"
             ],
             "defines": [],

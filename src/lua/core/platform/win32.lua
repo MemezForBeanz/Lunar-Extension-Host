@@ -766,20 +766,6 @@ function M.system_dark()
 	return data[0] == 0
 end
 
---- No-op on Windows: the window icon is the exe's ICON resource (`ICON="IUP"`).
--- @treturn boolean false
--- @treturn string why
-function M.set_app_icon()
-	return false, "Windows uses the exe's icon resource"
-end
-
---- Native widget styling is GTK-only; Windows draws its native controls itself.
--- @treturn boolean false
--- @treturn string why
-function M.apply_native_style()
-	return false, "not needed on Windows"
-end
-
 --- Open a file, folder or URL with its default application.
 -- A capture or probe run (LUNAR_CAPTURE_CLIENT, LUNAR_NO_SHELL_OPEN) runs on a private
 -- desktop, but the shell hands a URL or file to programs already on the user's screen:

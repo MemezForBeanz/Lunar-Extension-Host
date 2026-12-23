@@ -3,6 +3,8 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
 #include <fontconfig/fontconfig.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
+#include <gio/gio.h>
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "backends/imgui_impl_sdl3.h"
@@ -20,7 +22,9 @@ extern "C" {
 #include <cstring>
 #include <cstdlib>
 #include <cctype>
+#include <clocale>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -62,6 +66,11 @@ struct State {
     int shot_window = 0;
     bool shot_extend = false;
     uint64_t overlay_order = 0;
+    SDL_Surface *icon = nullptr;
+    bool icon_read = false;
+    SDL_Tray *tray = nullptr;
+    bool tray_wanted = false;
+    GDBusConnection *bus = nullptr;
 } g;
 
 Window *window(int id) {
@@ -183,6 +192,78 @@ void process(const SDL_Event &e) {
         g.files.emplace_back(e.drop.data); emit(w, 9, 0, (int)g.files.size()-1);
     }
 }
+/* What the desktop knows Lunar by, set before SDL connects to it: the X11 window class and
+   the Wayland app id match StartupWMClass in the .desktop file, so the panel groups the
+   windows under the Lunar launcher. Closing the last window is CLOSE_CB's decision
+   (core.ui.BackgroundWindow), so SDL must not turn it into a quit by itself. */
+bool init_video() {
+    SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING, "Lunar");
+    SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_IDENTIFIER_STRING, "Lunar");
+    SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
+    return SDL_Init(SDL_INIT_VIDEO);
+}
+/* The app icon beside the executable, for every window and the tray; null when missing. */
+SDL_Surface *app_icon() {
+    if (g.icon_read) return g.icon;
+    g.icon_read = true;
+    const char *base = SDL_GetBasePath();
+    std::string path = std::string(base ? base : "") + "assets/app-icon/lunar-128.png";
+    GdkPixbuf *file = gdk_pixbuf_new_from_file(path.c_str(), nullptr);
+    if (!file) return nullptr;
+    GdkPixbuf *rgba = gdk_pixbuf_add_alpha(file, FALSE, 0, 0, 0);
+    g_object_unref(file);
+    if (!rgba) return nullptr;
+    SDL_Surface *view = SDL_CreateSurfaceFrom(gdk_pixbuf_get_width(rgba), gdk_pixbuf_get_height(rgba),
+        SDL_PIXELFORMAT_RGBA32, gdk_pixbuf_get_pixels(rgba), gdk_pixbuf_get_rowstride(rgba));
+    if (view) { g.icon = SDL_DuplicateSurface(view); SDL_DestroySurface(view); }
+    g_object_unref(rgba);
+    return g.icon;
+}
+/* Is something showing tray icons? Without a StatusNotifier host (plain GNOME, for one) an
+   icon can be created but nobody ever sees it. */
+bool tray_host() {
+    if (!g.bus) {
+        g.bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+        if (!g.bus) return false;
+        g_dbus_connection_set_exit_on_close(g.bus, FALSE);   // GIO's default ends the process
+    }
+    GVariant *reply = g_dbus_connection_call_sync(g.bus, "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher",
+        "org.freedesktop.DBus.Properties", "Get",
+        g_variant_new("(ss)", "org.kde.StatusNotifierWatcher", "IsStatusNotifierHostRegistered"),
+        G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NO_AUTO_START, 500, nullptr, nullptr);
+    if (!reply) return false;
+    GVariant *value = nullptr;
+    g_variant_get(reply, "(v)", &value);
+    bool registered = g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN) && g_variant_get_boolean(value);
+    g_variant_unref(value); g_variant_unref(reply);
+    return registered;
+}
+/* "Open Lunar" is a click on the icon (TRAYCLICK_CB); the user event wakes l_wait. */
+void SDLCALL tray_open(void *, SDL_TrayEntry *) {
+    emit(&g.main, 10, 1, 0, 1, 0);
+    SDL_Event e = {}; e.type = SDL_EVENT_USER; SDL_PushEvent(&e);
+}
+void SDLCALL tray_quit(void *, SDL_TrayEntry *) {
+    SDL_Event e = {}; e.type = SDL_EVENT_QUIT; SDL_PushEvent(&e);
+}
+void tray_show() {
+    if (g.tray || !tray_host()) return;
+    // GTK, which SDL loads for the tray, switches the process to the user's locale; Lua
+    // reads and writes numbers with the C one.
+    std::string locale = std::setlocale(LC_ALL, nullptr);
+    g.tray = SDL_CreateTray(app_icon(), "Lunar Extension Host");
+    std::setlocale(LC_ALL, locale.c_str());
+    if (!g.tray) return;
+    SDL_TrayMenu *menu = SDL_CreateTrayMenu(g.tray);
+    if (!menu) { SDL_DestroyTray(g.tray); g.tray = nullptr; return; }
+    if (auto item = SDL_InsertTrayEntryAt(menu, -1, "Open Lunar", SDL_TRAYENTRY_BUTTON)) SDL_SetTrayEntryCallback(item, tray_open, nullptr);
+    SDL_InsertTrayEntryAt(menu, -1, nullptr, SDL_TRAYENTRY_BUTTON);
+    if (auto item = SDL_InsertTrayEntryAt(menu, -1, "Quit Lunar", SDL_TRAYENTRY_BUTTON)) SDL_SetTrayEntryCallback(item, tray_quit, nullptr);
+}
+void tray_hide() { if (g.tray) SDL_DestroyTray(g.tray); g.tray = nullptr; }
+// SDL runs one GLib iteration per pump; opening the tray's menu takes several.
+void tray_pump() { if (g.tray) for (int i = 0; i < 16 && g_main_context_iteration(nullptr, FALSE); ++i) {} }
+
 int field(lua_State *L, int table, const char *name, int fallback) {
     lua_getfield(L, table, name); int n = (int)luaL_optinteger(L, -1, fallback); lua_pop(L, 1); return n;
 }
@@ -212,7 +293,7 @@ SDL_HitTestResult hit(SDL_Window *, const SDL_Point *point, void *) {
 int l_open(lua_State *L) {
     ensure_gui();
     if (g.open) { lua_pushboolean(L, true); return 1; }
-    if (!SDL_Init(SDL_INIT_VIDEO)) { lua_pushnil(L); lua_pushstring(L, SDL_GetError()); return 2; }
+    if (!init_video()) { lua_pushnil(L); lua_pushstring(L, SDL_GetError()); return 2; }
     g.wayland = std::strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0;
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
@@ -228,6 +309,7 @@ int l_open(lua_State *L) {
     if (!ImGui_ImplSDL3_InitForOpenGL(g.main.native, g.main.context) || !ImGui_ImplOpenGL3_Init("#version 330")) {
         destroy(&g.main); lua_pushnil(L); lua_pushliteral(L,"cannot initialise ImGui SDL/OpenGL backends"); return 2;
     }
+    if (auto icon = app_icon()) SDL_SetWindowIcon(g.main.native, icon);
     ImGui_ImplSDL3_SetMouseCaptureMode(ImGui_ImplSDL3_MouseCaptureMode_Disabled);
     SDL_GL_SetSwapInterval(std::getenv("LUNAR_VSYNC") && std::strcmp(std::getenv("LUNAR_VSYNC"),"0")==0 ? 0 : 1);
     SDL_StartTextInput(g.main.native);
@@ -235,6 +317,9 @@ int l_open(lua_State *L) {
     lua_pushboolean(L,true); return 1;
 }
 int l_close(lua_State *) {
+    tray_hide(); g.tray_wanted = false;
+    if (g.icon) { SDL_DestroySurface(g.icon); g.icon = nullptr; }
+    g.icon_read = false;
     if (g.open) {
         SDL_GL_MakeCurrent(g.main.native,g.main.context);
         for (auto &t : g.textures) glDeleteTextures(1,&t.second.gl);
@@ -257,11 +342,19 @@ int l_alive(lua_State *L) { lua_pushboolean(L,g.open); return 1; }
 int l_quit_requested(lua_State *L) { lua_pushboolean(L,g.quit); g.quit=false; return 1; }
 int l_now(lua_State *L) { lua_pushnumber(L,SDL_GetTicksNS()/1e9); return 1; }
 int l_wait(lua_State *L) {
-    SDL_Event e; bool got = SDL_WaitEventTimeout(&e,(Sint32)std::min(60000.0,std::max(0.0,luaL_optnumber(L,1,0.016)*1000)));
-    if (got) process(e); lua_pushboolean(L,got); return 1;
+    double left = std::min(60000.0,std::max(0.0,luaL_optnumber(L,1,0.016)*1000));
+    SDL_Event e; bool got;
+    do {   // the tray's D-Bus traffic does not wake SDL: look at it ten times a second
+        double step = g.tray ? std::min(left,100.0) : left;
+        got = SDL_WaitEventTimeout(&e,(Sint32)step);
+        tray_pump(); left -= step;
+    } while (!got && left > 0);
+    if (got) process(e);
+    lua_pushboolean(L,got); return 1;
 }
 int l_frame_begin(lua_State *L) {
     SDL_GL_MakeCurrent(g.main.native,g.main.context);
+    tray_pump();
     SDL_Event e; while (SDL_PollEvent(&e)) process(e);
     int oldw=g.main.w, oldh=g.main.h; size(&g.main);
     ImGui_ImplOpenGL3_NewFrame(); ImGui_ImplSDL3_NewFrame();
@@ -414,6 +507,104 @@ int l_renderer(lua_State *L){lua_newtable(L);lua_pushliteral(L,"opengl3");lua_se
     if(g.open){lua_pushstring(L,(const char*)glGetString(GL_RENDERER));lua_setfield(L,-2,"adapter");}return 1;}
 int l_screenshot(lua_State *L){g.shot=luaL_checkstring(L,1);g.shot_window=(int)luaL_optinteger(L,6,0);g.shot_extend=lua_toboolean(L,7);lua_pushboolean(L,true);return 1;}
 
+/* What a file dialog answers. SDL calls back from the event pump (the desktop portal) or from
+   a thread of its own (zenity), possibly after Lunar stopped waiting: both sides own it. */
+struct Dialog {
+    std::mutex lock;
+    bool done = false, failed = false;
+    std::string error;
+    std::vector<std::string> files;
+};
+void SDLCALL dialog_done(void *user, const char *const *files, int) {
+    auto owner = static_cast<std::shared_ptr<Dialog>*>(user);
+    {
+        auto &d = **owner; std::lock_guard<std::mutex> hold(d.lock);
+        if (!files) { d.failed = true; d.error = SDL_GetError(); }
+        else for (; *files; ++files) if (**files) d.files.emplace_back(*files);   // zenity cancels with ""
+        d.done = true;
+    }
+    delete owner;
+}
+/* "Text files|*.txt;*.md|All files|*.*|" as SDL's { name, "txt;md" } pairs; a pattern that is
+   not a plain extension becomes "*", which SDL accepts. */
+std::vector<std::pair<std::string, std::string>> dialog_filters(const std::string &spec) {
+    std::vector<std::string> parts;
+    for (size_t from = 0; from < spec.size();) {
+        size_t bar = spec.find('|', from); if (bar == std::string::npos) bar = spec.size();
+        parts.push_back(spec.substr(from, bar - from)); from = bar + 1;
+    }
+    std::vector<std::pair<std::string, std::string>> out;
+    for (size_t n = 0; n + 1 < parts.size(); n += 2) {
+        std::string list;
+        const std::string &patterns = parts[n + 1];
+        for (size_t from = 0; from < patterns.size() && list != "*";) {
+            size_t end = patterns.find(';', from); if (end == std::string::npos) end = patterns.size();
+            std::string one = patterns.substr(from, end - from); from = end + 1;
+            if (one.empty()) continue;
+            bool plain = one.size() > 2 && one.compare(0, 2, "*.") == 0;
+            for (size_t i = 2; plain && i < one.size(); ++i)
+                plain = std::isalnum((unsigned char)one[i]) || std::strchr("-_.", one[i]);
+            list = plain ? (list.empty() ? "" : list + ";") + one.substr(2) : "*";
+        }
+        out.emplace_back(parts[n], list.empty() ? "*" : list);
+    }
+    return out;
+}
+/* file_dialog(options) -> path | { path, ... } | nil when cancelled | nil, why it can't be shown.
+   Waits like the Windows dialog does; Lunar's windows ignore input meanwhile. */
+int l_file_dialog(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    auto type = strfield(L, 1, "type"), title = strfield(L, 1, "title"), folder = strfield(L, 1, "directory");
+    for (auto &ch : type) ch = (char)std::tolower((unsigned char)ch);
+    if (folder.empty()) {   // FILE may name one; SDL has no way to pass a suggested file name on
+        auto file = strfield(L, 1, "file"); auto slash = file.rfind('/');
+        if (slash != std::string::npos) folder = file.substr(0, slash);
+    }
+    if (!folder.empty() && folder.back() != '/') folder += '/';
+    auto names = dialog_filters(strfield(L, 1, "filter"));
+    std::vector<SDL_DialogFileFilter> filters;
+    for (auto &f : names) filters.push_back({f.first.c_str(), f.second.c_str()});
+    auto kind = type == "save" ? SDL_FILEDIALOG_SAVEFILE : type == "dir" ? SDL_FILEDIALOG_OPENFOLDER : SDL_FILEDIALOG_OPENFILE;
+
+    Window *parent = nullptr;
+    if (auto focused = SDL_GetKeyboardFocus()) parent = from_sdl(SDL_GetWindowID(focused));
+    if (parent && parent->overlay) parent = window(parent->owner);
+    if (!parent && g.open && !(SDL_GetWindowFlags(g.main.native) & SDL_WINDOW_HIDDEN)) parent = &g.main;
+
+    SDL_PropertiesID props = SDL_CreateProperties();
+    if (parent) SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, parent->native);
+    if (!title.empty()) SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_TITLE_STRING, title.c_str());
+    if (!folder.empty()) SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_LOCATION_STRING, folder.c_str());
+    SDL_SetBooleanProperty(props, SDL_PROP_FILE_DIALOG_MANY_BOOLEAN, flag(L, 1, "multiple"));
+    if (kind != SDL_FILEDIALOG_OPENFOLDER && !filters.empty()) {
+        SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER, filters.data());
+        SDL_SetNumberProperty(props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER, (Sint64)filters.size());
+    }
+    auto dialog = std::make_shared<Dialog>();
+    SDL_ShowFileDialogWithProperties(kind, dialog_done, new std::shared_ptr<Dialog>(dialog), props);
+    SDL_DestroyProperties(props);
+
+    for (;;) {
+        { std::lock_guard<std::mutex> hold(dialog->lock); if (dialog->done) break; }
+        SDL_PumpEvents(); tray_pump();
+        SDL_FlushEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_MOUSE_REMOVED);
+        // Asked to end, or the user gave up on a dialog that never came: stop waiting.
+        if (SDL_HasEvent(SDL_EVENT_QUIT)) break;
+        if (SDL_HasEvent(SDL_EVENT_WINDOW_CLOSE_REQUESTED)) { SDL_FlushEvent(SDL_EVENT_WINDOW_CLOSE_REQUESTED); break; }
+        SDL_Delay(10);
+    }
+    g.down[0] = g.down[1] = g.down[2] = false;   // their releases went to the dialog
+    SDL_CaptureMouse(false);
+
+    std::lock_guard<std::mutex> hold(dialog->lock);
+    if (dialog->failed) { lua_pushnil(L); lua_pushstring(L, dialog->error.c_str()); return 2; }
+    if (dialog->files.empty()) { lua_pushnil(L); return 1; }
+    if (dialog->files.size() == 1) { lua_pushstring(L, dialog->files[0].c_str()); return 1; }
+    lua_newtable(L);
+    for (size_t n = 0; n < dialog->files.size(); ++n) { lua_pushstring(L, dialog->files[n].c_str()); lua_rawseti(L, -2, (int)n + 1); }
+    return 1;
+}
+
 int l_window(lua_State *L) {
     std::string op=luaL_checkstring(L,1);Window *w=&g.main;
     if(op=="overlay_open"){
@@ -450,7 +641,7 @@ int l_window(lua_State *L) {
         for(auto r:{work,full}){lua_pushnumber(L,(r.x-mx)*s);lua_pushnumber(L,(r.y-my)*s);lua_pushnumber(L,r.w*s);lua_pushnumber(L,r.h*s);}return 8;
     }
     if((op=="screen"||op=="full"||op=="dpi"||op=="capabilities")&&!SDL_WasInit(SDL_INIT_VIDEO)){
-        if(SDL_Init(SDL_INIT_VIDEO)){const char *driver=SDL_GetCurrentVideoDriver();g.wayland=driver&&std::strcmp(driver,"wayland")==0;}
+        if(init_video()){const char *driver=SDL_GetCurrentVideoDriver();g.wayland=driver&&std::strcmp(driver,"wayland")==0;}
     }
     /* the frame copy (core.ui.Glass) is a D3D11 host feature: glass falls back to its tint */
     if(op=="frame_copy")return 0;
@@ -466,6 +657,7 @@ int l_window(lua_State *L) {
         if(!p->native||!p->context){destroy(p.get());lua_pushnil(L);return 1;}
         int parent=field(L,2,"parent",0);auto owner=window(parent);
         if(flag(L,2,"owned")&&owner)SDL_SetWindowParent(p->native,owner->native);
+        if(auto icon=app_icon())SDL_SetWindowIcon(p->native,icon);
         SDL_StartTextInput(p->native);int id=p->id;g.windows.push_back(std::move(p));
         SDL_GL_MakeCurrent(g.main.native,g.main.context);lua_pushinteger(L,id);return 1;
     }
@@ -502,6 +694,9 @@ int l_window(lua_State *L) {
         float s=density(w);int minw=field(L,2,"min_w",0),minh=field(L,2,"min_h",0),maxw=field(L,2,"max_w",65535),maxh=field(L,2,"max_h",65535);
         SDL_SetWindowMinimumSize(w->native,(int)std::ceil(minw/s),(int)std::ceil(minh/s));SDL_SetWindowMaximumSize(w->native,(int)(maxw/s),(int)(maxh/s));return 0;
     }
+    if(op=="tray"){g.tray_wanted=lua_toboolean(L,2);if(g.tray_wanted)tray_show();else tray_hide();lua_pushboolean(L,g.tray!=nullptr);return 1;}
+    // asked when the window closes: the panel may have started, or gone, since "tray"
+    if(op=="tray_available"){if(g.tray_wanted)tray_show();lua_pushboolean(L,g.tray&&tray_host());return 1;}
     if(op=="capabilities"){lua_newtable(L);lua_pushboolean(L,!g.wayland);lua_setfield(L,-2,"global_coordinates");lua_pushboolean(L,true);lua_setfield(L,-2,"custom_frame");return 1;}
     if(op=="caption"){g.caption=field(L,2,"h",0);g.nodrag.clear();
         if(lua_istable(L,3)){
@@ -578,7 +773,7 @@ extern "C" int luaopen_lunarimgui(lua_State *L){
         {"font_find",l_font_find},{"font_load",l_font_load},{"font_metrics",l_font_metrics},{"font_names",l_font_names},{"font_private",l_font_private},
         {"texture",l_texture},{"texture_free",l_texture_free},{"texture_retain",l_texture_retain},
         {"clipboard_get",l_clipboard_get},{"clipboard_set",l_clipboard_set},{"cursor",l_cursor},{"cursor_pos",l_cursor_pos},
-        {"renderer",l_renderer},{"screenshot",l_screenshot},{nullptr,nullptr}};
+        {"renderer",l_renderer},{"screenshot",l_screenshot},{"file_dialog",l_file_dialog},{nullptr,nullptr}};
     luaL_newlib(L,api);lua_pushboolean(L,true);lua_setfield(L,-2,"overlay_windows");return 1;
 }
 

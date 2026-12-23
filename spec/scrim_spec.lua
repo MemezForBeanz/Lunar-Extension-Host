@@ -12,7 +12,7 @@
 -- manager over a fake backend that records what reached the "screen", so the
 -- depth counting, role selection, the layer-fade path and the failure paths are
 -- all observable here. Only the native layered window is left to
--- `scripts/win32_overlay_probe.lua` and a live run.
+-- a live run.
 
 local MotionDirector = require("core.classes.MotionDirector")
 local Compositor = require("core.lib.Compositor")

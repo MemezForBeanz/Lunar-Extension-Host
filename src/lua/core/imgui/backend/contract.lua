@@ -54,7 +54,7 @@ M.OPTIONAL = {
 	glass_gpu = { "glass", "glass_ready", "glass_copy" }, -- core.ui.Glass as a live shader (hardware devices)
 	texture_sharing = { "texture_retain" },          -- recordings keep textures alive
 	dialog_windows = { "surface" },                  -- secondary dialogs as native windows
-	stock_dialogs = { "file_dialog", "message_box" },
+	stock_dialogs = { "file_dialog", "message_box" }, -- file_dialog -> path(s) | nil | nil, why it can't be shown
 	diagnostics = { "screenshot", "memory_stats", "renderer" },
 	font_listing = { "font_names" },
 }
@@ -81,6 +81,7 @@ M.WINDOW_REQUIRED = {
 -- @table WINDOW_OPTIONAL
 M.WINDOW_OPTIONAL = {
 	"fullscreen", "caption", "custom_frame", "icon", "hwnd", "window_size",
+	"tray_available", -- () -> false when no desktop panel is showing the tray icon
 	"tray", "traytip", "tray_image", "tray_balloon", "tray_balloon_title",
 	"videohost_create", "videohost", "videohost_frame", "videohost_destroy",
 	"popup_open", "popup_place", "popup_focus", "popup_hwnd", "popup_close",

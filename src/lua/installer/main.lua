@@ -2,7 +2,7 @@
 -- through the Lunar executable (`lunar setup/setup.lua`, `Lunar.exe setup.lua`).
 -- That is why it is a script for the host rather than a flag on the application: the
 -- executable already runs any `.lua` path it is given in place of the app (see
--- `src/c/core/main.c`), with the same IUP, FFI and embedded Lua tree.
+-- `src/c/core/main_imgui.c`), with the same UI, FFI and embedded Lua tree.
 --
 -- Command line (all optional): see `installer.plan.parse_args`.
 --

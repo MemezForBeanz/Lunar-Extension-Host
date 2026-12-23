@@ -251,6 +251,7 @@ function M.new(opts)
 		elseif op == "full" then return 1920, 1080
 		elseif op == "dpi" then return B.dpi_scale
 		elseif op == "icon" then B.icon = { a, b, c }
+		elseif op == "tray_available" then return B.tray_available
 		elseif op == "tray" then B.tray = a and true or false; if b ~= nil then B.tray_tip = b end
 		elseif op == "traytip" then B.tray_tip = a
 		elseif op == "videohost_create" then

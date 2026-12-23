@@ -84,8 +84,10 @@ function M.install(opts)
 	local hidden, maximized = false, false
 	local polls = 0
 
+	-- Without a tray icon the user would have no sign that Lunar still runs, and no way to
+	-- quit it: closing the window quits then.
 	local function keep_running()
-		return settings:get("run_in_background") ~= false
+		return settings:get("run_in_background") ~= false and iup.GetAttribute(dialog, "TRAYAVAILABLE") ~= "NO"
 	end
 
 	function api.hidden() return hidden end
@@ -257,7 +259,8 @@ function M.registerSettings(opts)
 	panel.section = opts.host:addSettings("Background", { icon = "power", entries = {
 		{ label = "Keep the app running when closed",
 			description = "Closing the window leaves the app in the system tray. Opening Lunar brings it back, "
-				.. "and Quit is in the tray menu.",
+				.. "and Quit is in the tray menu."
+				.. (platform.is_windows and "" or " On a desktop without a system tray, closing the window quits."),
 			widget = keep },
 		{ label = "Start the service at sign-in",
 			description = "The service is separate from the app. It runs media servers and other headless "

@@ -17,9 +17,8 @@
        activeCodePage UTF-8 (Windows 10 1903+) makes the process's ANSI code page
        UTF-8, so io.open, lfs and IUP's narrow strings handle any path; the host's
        own Win32 calls use the wide APIs and convert with CP_UTF8 to match. -->
-  <!-- Supported OS entries. Windows only enables layered CHILD windows (the
-       compositor's overlay, src/c/libs/compositor/win32.c) for executables that
-       declare Windows 8 or later here; without it CreateWindowEx fails. -->
+  <!-- Supported OS entries. Windows only enables layered CHILD windows for
+       executables that declare Windows 8 or later here. -->
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
     <application>
       <supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"/>  <!-- Windows 8 -->

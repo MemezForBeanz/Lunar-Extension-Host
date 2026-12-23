@@ -2,7 +2,6 @@
 
 #include <dirent.h>
 #include <fontconfig/fontconfig.h>
-#include <glib.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,20 +85,10 @@ void host_register_bundled_fonts(void)
     register_fonts_under(themes_root);
 }
 
-void host_pre_iup_open(void)
+/* The executable is `lunar` (Linux convention), but ps, top and System Monitor show "Lunar". */
+void host_name_process(void)
 {
-    /* The executable is `lunar` (Linux convention), but the process is "Lunar"
-       everywhere it is shown: ps/top/System Monitor read the thread name, and
-       GTK derives the X11 window class (WM_CLASS "Lunar", "Lunar") from the
-       program name, which the .desktop file's StartupWMClass matches so the
-       panel groups the window under the Lunar launcher and icon. */
     prctl(PR_SET_NAME, "Lunar", 0, 0, 0);
-    g_set_prgname("Lunar");
-    g_set_application_name("Lunar");
-
-    /* Linux v1 uses X11 or XWayland; set this only in our process before GTK opens. */
-    const char *backend = getenv("LUNAR_GDK_BACKEND");
-    setenv("GDK_BACKEND", backend && *backend ? backend : "x11", 1);
 }
 
 void host_preload_modules(lua_State *L, host_preload_fn preload)

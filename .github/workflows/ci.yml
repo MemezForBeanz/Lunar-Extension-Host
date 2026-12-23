@@ -52,7 +52,6 @@ jobs:
           path: |
             vendor/.downloads
             vendor/luajit
-            vendor/iup
             vendor/openssl
             vendor/luarocks-3.13.0-windows-64
             vendor/luarocks-tree
@@ -120,6 +119,8 @@ jobs:
     timeout-minutes: 60
     env:
       LUAJIT_COMMIT: 2a8e017
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      SDL_VIDEO_DRIVER: x11
       # Smoke test body: $1 is the program. Runs inside xvfb-run.
       SMOKE: |
         err="$(mktemp)"
@@ -147,12 +148,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build python3 pkg-config \
-            libgtk-3-dev libssl-dev libfontconfig-dev libx11-dev libxext-dev \
-            luarocks git curl ca-certificates xvfb lintian desktop-file-utils \
-            dpkg-dev file xz-utils
+            libssl-dev libfontconfig-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libdbus-1-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libx11-dev libxext-dev \
+            libxcursor-dev libxrandr-dev libxfixes-dev libxi-dev libxss-dev \
+            libwayland-dev libxkbcommon-dev wayland-protocols libdecor-0-dev \
+            luarocks git curl ca-certificates xvfb xauth xdotool imagemagick \
+            lintian desktop-file-utils dpkg-dev file xz-utils \
+            dbus x11-utils libayatana-appindicator3-1 python3-dbus python3-gi
 
       # LuaJIT 2.1 (rolling branch, pinned by commit) installed to /usr/local,
-      # where dev.sh, CMake and build_iup.py look for it. The built source tree is
+      # where dev.sh and CMake look for it. The built source tree is
       # cached; `make install` is cheap and needs root, so it runs every time.
       - name: Cache LuaJIT build
         id: luajit-cache
@@ -182,15 +187,6 @@ jobs:
       - name: Bootstrap
         run: scripts/dev.sh bootstrap
 
-      - name: Cache IUP (GTK3)
-        uses: actions/cache/restore@v4
-        with:
-          path: vendor/iup-src-linux
-          key: iup-linux-${{ env.LUAJIT_COMMIT }}-${{ hashFiles('iup-fork/patches/*', 'scripts/build_iup.py') }}
-
-      - name: Build IUP
-        run: python3 -I scripts/build_iup.py
-
       - name: Build (dev)
         run: |
           cmake --preset linux-dev
@@ -216,6 +212,44 @@ jobs:
           LUA_PATH: src/lua/?.lua;vendor/luarocks-tree/share/lua/5.1/?.lua;vendor/copas/?.lua;;
           LUNAR_REPO: ${{ github.workspace }}
         run: build/linux/bin/lunar-cli scripts/process_check.lua /usr/bin/python3
+
+      # The SDL/OpenGL host on a private X display, drawn by Mesa's software renderer.
+      - name: Native backend conformance
+        run: |
+          xvfb-run -a build/linux/bin/lunar scripts/backend_conformance.lua /tmp/conformance.json
+          cat /tmp/conformance.json
+          xvfb-run -a build/linux/bin/lunar scripts/imgui_linux_input.lua
+
+      # File dialogs, the tray icon, the window class and icon, against a stand-in desktop.
+      - name: Desktop integration
+        run: scripts/linux_desktop_check.sh build/linux/bin/lunar /tmp
+
+      - name: Direct-draw cover check
+        run: |
+          set +e
+          # The SDL host has no scene target: a whole-or-hidden body is drawn straight onto the
+          # list and recoloured on the present that finds a change. Fails on a missing
+          # lunar_ui_vtx_count / lunar_ui_vtx_color export or any present at the wrong alpha.
+          rm -f /tmp/sdl_cover.status /tmp/sdl_cover_check.txt
+          xvfb-run -a sh -c 'timeout -k 5s 60s build/linux/bin/lunar scripts/sdl_cover_check.lua /tmp/sdl_cover_check.txt; echo $? > /tmp/sdl_cover.status'
+          status=$(cat /tmp/sdl_cover.status 2>/dev/null || echo missing)
+          cat /tmp/sdl_cover_check.txt
+          echo "exit status: $status"
+          test "$status" = 0 && grep -q '^PASS:' /tmp/sdl_cover_check.txt
+
+      - name: Full shell startup
+        run: |
+          set +e
+          # 124: still running at 15 s, then ended on SIGTERM. 137: it ignored SIGTERM and
+          # had to be killed, which a quit request must never need. The status is written
+          # inside the X session: xvfb-run's own exit can fail on cleanup after Lunar is done.
+          rm -f /tmp/lunar.status
+          xvfb-run -a sh -c '(sleep 12; import -window root /tmp/lunar-shell.png) & timeout -k 10s 15s build/linux/bin/lunar > /tmp/lunar.log 2>&1; echo $? > /tmp/lunar.status; wait'
+          xvfb_status=$?
+          status=$(cat /tmp/lunar.status 2>/dev/null || echo missing)
+          cat /tmp/lunar.log
+          echo "exit status: $status (xvfb-run: $xvfb_status)"
+          test "$status" = 124
 
       # Packaging only runs once everything above has passed.
       - name: Build (release)
@@ -256,6 +290,16 @@ jobs:
           test -z "$(find "$HOME/.local" -type f)"
           echo "setup .run installed, started and uninstalled."
 
+      # The wizard people see when they open the .run: it must come up from the unpacked files.
+      - name: Smoke test setup wizard
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          sh "$PWD"/dist/linux/Lunar-Setup-*-x86_64.run --extract "$dir"
+          export HOME="$(mktemp -d)"
+          xvfb-run -a bash -c '(sleep 6; import -window root /tmp/lunar-setup.png) & '"$SMOKE" _ "$dir/lunar" "$dir/setup/setup.lua"
+          echo "setup wizard stayed up."
+
       - name: Smoke test .deb
         run: |
           set -euo pipefail
@@ -273,3 +317,16 @@ jobs:
             dist/linux/*.deb
             dist/linux/*.AppImage
           if-no-files-found: error
+
+      - name: Upload Linux diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-diagnostics
+          path: |
+            /tmp/conformance.json
+            /tmp/desktop-check.txt
+            /tmp/lunar.log
+            /tmp/lunar-shell.png
+            /tmp/lunar-setup.png
+            /tmp/sdl_cover_check.txt

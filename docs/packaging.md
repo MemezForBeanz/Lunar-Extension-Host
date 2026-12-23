@@ -151,11 +151,13 @@ The `.run` is described above. All three carry the same app folder as the portab
 
 - **`.deb`** (`lunar-extension-host_<version>_amd64.deb`): the app folder in
   `/opt/lunar`, `/usr/bin/lunar`, a menu entry (`lunar.desktop`) and hicolor icons.
-  Dependencies are computed from the executable with `dpkg-shlibdeps`. It conflicts
+  Dependencies are computed from the executable with `dpkg-shlibdeps`, plus the
+  libraries SDL loads at run time. It recommends a file chooser (`xdg-desktop-portal`
+  or `zenity`) and `libayatana-appindicator3-1` for the tray icon. It conflicts
   with Ubuntu's unrelated `lunar` calendar package, which also installs
   `/usr/bin/lunar`.
-- **AppImage** (`Lunar-<version>-x86_64.AppImage`): one file, no install. GTK 3,
-  OpenSSL 3, fontconfig and X11 come from the host, so it runs on current desktop
+- **AppImage** (`Lunar-<version>-x86_64.AppImage`): one file, no install. OpenGL,
+  OpenSSL 3, fontconfig and X11 or Wayland come from the host, so it runs on current desktop
   distributions (glibc 2.39 or newer: Ubuntu 24.04, Mint 22, Fedora 40, Rocky 10).
   `appimagetool` and the AppImage runtime are pinned by version and SHA-256.
 
@@ -170,7 +172,7 @@ The process name is `Lunar` and the window class `Lunar`, which the menu entry's
   check, the compositor goldens and the process harness, then build their packages
   (MSI + setup `.exe` + portable zip; setup `.run` + `.deb` + AppImage). The Linux
   packages are smoke-tested under Xvfb (the `.run` is installed per user into a
-  throwaway HOME, started and uninstalled). Packages are uploaded as workflow artifacts.
+  throwaway HOME, started and uninstalled, and the setup wizard is opened). Packages are uploaded as workflow artifacts.
 - `.github/workflows/release.yml` runs when a `vX.Y.Z` tag is pushed (or by hand).
   The tag must equal `APP_VERSION`. It builds with the CI workflow and creates a
   **draft** GitHub release with every package and `SHA256SUMS`; publish it by hand

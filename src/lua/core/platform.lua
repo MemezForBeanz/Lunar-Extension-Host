@@ -128,13 +128,6 @@ M.network_logout = backend.network_logout
 --- `probe_dir(path)`: `"ok"`, `"denied"`, `"missing"` or `"unreachable"`, for
 -- telling a folder this account may not read from one that isn't there.
 M.probe_dir = backend.probe_dir
---- `apply_native_style([css])`: bring the toolkit's native widgets (GTK menu bar,
--- text entries) to the density Lunar's layout expects. Call once after IupOpen,
--- before building windows. Returns false and why where there is nothing to do.
-M.apply_native_style = backend.apply_native_style
---- `set_app_icon(dir)`: make lunar-<size>.png in `dir` every window's icon where
--- the toolkit needs that at runtime (GTK); Windows uses the exe's icon resource.
-M.set_app_icon = backend.set_app_icon
 --- `system_dark()`: true when the OS is in dark mode, false in light mode, nil
 -- when it can't tell (Windows app mode; the desktop's color scheme on Linux).
 M.system_dark = backend.system_dark
